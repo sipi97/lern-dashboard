@@ -56,12 +56,13 @@ export async function jsonLesen(p) {
 }
 
 /** Liest den neusten Stand, wendet die Änderung an und speichert. Ändert inzwischen ein anderes Gerät, wird wiederholt. */
-export async function jsonAendern(p, fn) {
+export async function jsonAendern(p, fn, leer) {
   for (let i = 0; i < 4; i++) {
-    const { daten, etag } = await jsonLesen(p);
+    // Mit «leer» wird eine noch fehlende Datei angelegt.
+    const { daten, etag } = await jsonLesen(p).catch(e => { if (e.status === 404 && leer) return { daten: structuredClone(leer) }; throw e; });
     fn(daten);
     try {
-      await anfrage(`${pfadUrl(p)}:/content`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': etag }, body: JSON.stringify(daten) });
+      await anfrage(`${pfadUrl(p)}:/content${etag ? '' : '?@microsoft.graph.conflictBehavior=fail'}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(etag && { 'If-Match': etag }) }, body: JSON.stringify(daten) });
       return daten;
     } catch (e) { if (e.status !== 412 && e.status !== 409) throw e; }
   }

@@ -28,7 +28,7 @@ globalThis.fetch = async (u, o = {}) => {
   const m = decodeURIComponent(u).match(/root:\/Studium\/?(.*?)(?::(\/.*))?$/), p = m[1].replace(/\/$/, ''), ak = m[2] ?? '';
   if (ak.startsWith('/children') && o.method === 'POST') { const q = [p, JSON.parse(o.body).name].filter(Boolean).join('/'); if (O.has(q)) return json({}, 409); O.add(q); return json({}, 201); }
   if (ak.startsWith('/children')) { if (!O.has(p)) return json({}, 404); return json({ value: [...F.keys(), ...O].filter(k => k && (k.includes('/') ? k.slice(0, k.lastIndexOf('/')) : '') === p).map(item) }); }
-  if (ak.startsWith('/content')) { const a = F.get(p); if (o.headers['If-Match'] && a && o.headers['If-Match'] !== 'v' + a.v) return json({}, 412); set(p, { blob: new Blob([o.body]), t: new Date().toISOString(), v: (a?.v ?? 0) + 1 }); return json(item(p)); }
+  if (ak.startsWith('/content')) { const a = F.get(p); if (a && ak.includes('conflictBehavior=fail')) return json({}, 409); if (o.headers['If-Match'] && a && o.headers['If-Match'] !== 'v' + a.v) return json({}, 412); set(p, { blob: new Blob([o.body]), t: new Date().toISOString(), v: (a?.v ?? 0) + 1 }); return json(item(p)); }
   if (ak.startsWith('/createUploadSession')) { const k = 'sitzung:' + p; sitz[k] = { p, teile: [] }; return json({ uploadUrl: k }); }
   return F.has(p) || O.has(p) ? json(item(p)) : json({}, 404);
 };

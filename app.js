@@ -1,5 +1,6 @@
 import * as auth from './auth.js';
 import * as g from './graph.js';
+import * as plan from './planung.js';
 
 const DEMO = location.hostname === 'localhost' && location.search === '?demo';
 const KAT = [['Eingang', 'Eingang'], ['Unterlagen', 'Unterlagen der Schule'], ['Buchseiten', 'Buchseiten'], ['Notizen', 'Notizen'],
@@ -34,7 +35,7 @@ const faecher = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, pfad
 
 function meldung(text, fehler) {
   document.querySelector('.meldung')?.remove();
-  const m = h('div.meldung', { role: fehler ? 'alert' : 'status' }, text);
+  const m = h('div.meldung', { role: fehler ? 'alert' : 'status', onclick: () => m.remove() }, text);
   if (fehler) m.classList.add('fehler');
   document.body.append(m); setTimeout(() => m.remove(), fehler ? 9000 : 3500);
 }
@@ -117,6 +118,96 @@ function fenster(titel, inhalt, link) {
   document.body.append(f); f.showModal(); return f;
 }
 
+// ---------- Aufgaben und Termine ----------
+const fachName = x => { const m = mod(x.modul); if (!m) return ''; const f = m.faecher.find(f => f.ordner === x.fach); return f ? f.name : m.name; };
+const aktivesModul = x => mod(x.modul)?.status === 'aktiv';
+const kurz = s => tag(s).toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short', ...(s.slice(0, 4) !== plan.heute().slice(0, 4) && { year: 'numeric' }) });
+
+/** Gleiche Seite neu aufbauen, ohne nach oben zu springen. */
+function auffrischen() { const y = scrollY; zeigen(); setTimeout(() => scrollTo(0, y), 30); }
+
+function aufgabenZeile(a, mitFach = true) {
+  const fertig = a.status === 'erledigt', spaet = !fertig && a.faellig && plan.tage(a.faellig) < 0;
+  const haken = h('input', { type: 'checkbox', checked: fertig, 'aria-label': `«${a.titel}» erledigt`, onchange: async () => {
+    haken.disabled = true;
+    try { await plan.speichern('aufgaben', { id: a.id, status: haken.checked ? 'erledigt' : 'offen', erledigtAm: haken.checked ? plan.heute() : null }); auffrischen(); meldung(haken.checked ? 'Erledigt' : 'Wieder offen'); }
+    catch (e) { console.error(e); haken.checked = fertig; haken.disabled = false; meldung(e.message, true); }
+  } });
+  const zeit = fertig ? (a.erledigtAm ? `erledigt am ${kurz(a.erledigtAm)}` : 'erledigt') : !a.faellig ? 'ohne Datum' : spaet ? `überfällig seit ${kurz(a.faellig)}` : `${kurz(a.faellig)}, ${plan.wann(a.faellig)}`;
+  return h('li' + (fertig ? '.fertig' : ''), {}, h('label.haken', {}, haken), h('button.eintrag', { type: 'button', onclick: () => aufgabeBearbeiten(a) },
+    h('span', {}, a.titel, a.status === 'arbeit' && h('span.marke2', {}, 'In Arbeit')),
+    h('small', {}, h('span' + (spaet ? '.fehlertext' : ''), {}, zeit), mitFach && ` · ${fachName(a)}`)));
+}
+function terminZeile(t, mitFach = true) {
+  const d = tag(t.datum), fehlt = plan.ohneResultat(t);
+  return h('li', {}, h('span.kalender', { 'aria-hidden': 'true' }, h('b', {}, String(d.getDate())), d.toLocaleDateString('de-CH', { month: 'short' }).replace('.', '')),
+    h('button.eintrag', { type: 'button', onclick: () => terminBearbeiten(t) },
+      h('span', {}, `${t.art}: ${t.titel}`, t.note != null && h('span.marke2.note', {}, `Note ${t.note}`), fehlt && h('span.marke2', {}, 'Resultat eintragen')),
+      h('small', {}, [`${kurz(t.datum)}${t.zeit ? ` um ${t.zeit}` : ''}`, plan.wann(t.datum), t.ort, mitFach && fachName(t), t.resultat].filter(Boolean).join(' · '))));
+}
+const listeOder = (l, zeile, leer) => l.length ? h('ul.planliste', {}, l.map(zeile)) : h('p.leise', {}, leer);
+const neuKnoepfe = (m, f) => h('div.reihe', {}, h('button.knopf', { type: 'button', onclick: () => aufgabeBearbeiten(null, m, f) }, '+ Aufgabe'), h('button.knopf.hell', { type: 'button', onclick: () => terminBearbeiten(null, m, f) }, '+ Termin'));
+
+function planung() {
+  const laufend = x => mod(x.modul)?.status !== 'abgeschlossen', offen = plan.offene(laufend);
+  const teile = [['Überfällig', a => a.faellig && plan.tage(a.faellig) < 0], ['Nächste 7 Tage', a => a.faellig && plan.tage(a.faellig) >= 0 && plan.tage(a.faellig) <= 7], ['Später', a => a.faellig && plan.tage(a.faellig) > 7], ['Ohne Datum', a => !a.faellig]];
+  const fertig = plan.erledigte(() => true), vorbei = plan.vergangene(() => true), fehlt = vorbei.filter(plan.ohneResultat), rest = vorbei.filter(t => !plan.ohneResultat(t));
+  const mehrDavon = (t, l, zeile) => l.length > 0 && h('details', {}, h('summary', {}, `${t} (${l.length})`), h('ul.planliste', {}, l.map(zeile)));
+  return [h('h1', {}, 'Aufgaben und Termine'), neuKnoepfe(),
+    h('div.zwei', {},
+      h('section.karte', {}, h('h2', {}, 'Aufgaben'), offen.length ? teile.map(([t, f]) => { const l = offen.filter(f); return l.length > 0 && [h('h3', {}, t), h('ul.planliste', {}, l.map(a => aufgabenZeile(a)))]; }) : h('p.leise', {}, 'Keine offenen Aufgaben.'), mehrDavon('Erledigt', fertig, a => aufgabenZeile(a))),
+      h('section.karte', {}, h('h2', {}, 'Termine'), fehlt.length > 0 && [h('h3', {}, 'Resultat fehlt noch'), h('ul.planliste', {}, fehlt.map(t => terminZeile(t))), h('h3', {}, 'Kommende')],
+        listeOder(plan.kommende(laufend), t => terminZeile(t), 'Keine kommenden Termine.'), mehrDavon('Vergangene und Resultate', rest, t => terminZeile(t))))];
+}
+
+function fachWahl(x, m, f) {
+  const jetzt = x ? `${x.modul}|${x.fach ?? ''}` : m ? `${m.id}|${f ?? ''}` : null, rang = { aktiv: 0, geplant: 1, abgeschlossen: 2 };
+  const ms = D.module.filter(y => y.status !== 'abgeschlossen' || y.id === (x?.modul ?? m?.id)).sort((a, b) => rang[a.status] - rang[b.status]);
+  const w = ms.flatMap(y => [...y.faecher.map(z => [`${y.id}|${z.ordner}`, `${z.name} (${y.name})`]), [`${y.id}|`, y.faecher.length ? `${y.name}, ganzes Modul` : y.name]]);
+  return h('label', {}, 'Fach', h('select', { name: 'fach' }, w.map(([v, t]) => h('option', { value: v, selected: v === jetzt }, t))));
+}
+const auswahl = (text, name, werte, jetzt) => h('label', {}, text, h('select', { name }, werte.map(([v, t]) => h('option', { value: v, selected: v === jetzt }, t))));
+const eingabe = (text, attr) => h('label', {}, text, h('input', attr));
+
+function formular(titel, art, x, felder, lesen) {
+  const ok = h('button.knopf', { type: 'submit' }, 'Speichern'), fehler = h('p.fehlertext', { role: 'alert' });
+  const tun = async (fn, text) => {
+    fehler.textContent = ''; form.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try { await fn(); f.close(); auffrischen(); meldung(text); }
+    catch (e) { console.error(e); fehler.textContent = e.message; form.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+  };
+  const weg = x && h('button.knopf.hell', { type: 'button', onclick: () => {
+    if (!weg.classList.contains('sicher')) { weg.classList.add('sicher'); weg.textContent = 'Wirklich löschen?'; return; }
+    tun(() => plan.loeschen(art, x.id), 'Gelöscht');
+  } }, 'Löschen');
+  const form = h('form', { onsubmit: ev => {
+    ev.preventDefault();
+    const w = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v.trim() || null]));
+    if (!w.titel) { fehler.textContent = 'Gib einen Titel ein.'; return; }
+    const [modul, fach] = w.fach.split('|');
+    tun(() => plan.speichern(art, { id: x?.id ?? crypto.randomUUID(), ...lesen(w), modul, fach: fach || null }), 'Gespeichert');
+  } }, felder, fehler, h('div.reihe', {}, ok, weg));
+  const f = fenster(titel, form);
+  if (!x && !amHandy()) form.elements.titel.focus();
+}
+function aufgabeBearbeiten(a, m, f) {
+  formular(a ? 'Aufgabe bearbeiten' : 'Neue Aufgabe', 'aufgaben', a, [
+    eingabe('Was ist zu tun?', { name: 'titel', required: true, maxlength: '200', value: a?.titel ?? '', autocomplete: 'off' }), fachWahl(a, m, f),
+    h('div.zwei', {}, eingabe('Fällig am (freiwillig)', { type: 'date', name: 'faellig', value: a?.faellig ?? '' }), auswahl('Status', 'status', Object.entries(plan.STATUS), a?.status ?? 'offen')),
+    h('label', {}, 'Notiz (freiwillig)', h('textarea', { name: 'notiz', rows: '3' }, a?.notiz ?? ''))],
+  w => ({ titel: w.titel, faellig: w.faellig, status: w.status, notiz: w.notiz, erledigtAm: w.status === 'erledigt' ? a?.erledigtAm ?? plan.heute() : null }));
+}
+function terminBearbeiten(t, m, f) {
+  formular(t ? 'Termin bearbeiten' : 'Neuer Termin', 'termine', t, [
+    auswahl('Art', 'art', plan.ARTEN.map(x => [x, x]), t?.art ?? 'Prüfung'),
+    eingabe('Titel oder Thema', { name: 'titel', required: true, maxlength: '200', value: t?.titel ?? '', autocomplete: 'off' }), fachWahl(t, m, f),
+    h('div.zwei', {}, eingabe('Datum', { type: 'date', name: 'datum', required: true, value: t?.datum ?? '' }), eingabe('Uhrzeit (freiwillig)', { type: 'time', name: 'zeit', value: t?.zeit ?? '' })),
+    eingabe('Ort (freiwillig)', { name: 'ort', maxlength: '100', value: t?.ort ?? '' }),
+    h('fieldset', {}, h('legend', {}, 'Resultat (nach dem Termin)'), h('div.zwei', {}, eingabe('Note (1 bis 6)', { type: 'number', name: 'note', min: '1', max: '6', step: '0.01', inputmode: 'decimal', value: t?.note != null ? String(t.note) : '' }),
+      eingabe('Punkte oder Bemerkung', { name: 'resultat', maxlength: '200', value: t?.resultat ?? '' })))],
+  w => ({ art: w.art, titel: w.titel, datum: w.datum, zeit: w.zeit, ort: w.ort, note: w.note ? +w.note : null, resultat: w.resultat }));
+}
+
 // ---------- Ansichten ----------
 function start() {
   const aktive = D.module.filter(m => m.status === 'aktiv');
@@ -126,17 +217,26 @@ function start() {
     zeitstrahl(), fortschritt()];
 }
 
+/** Für die Startseite: was in den nächsten 14 Tagen fällig ist, und die nächsten Termine. */
+function planKurz(m) {
+  const hier = x => x.modul === m.id, offen = plan.offene(hier), bald = offen.filter(a => a.faellig && plan.tage(a.faellig) <= 14), termine = [...plan.vergangene(hier).filter(plan.ohneResultat), ...plan.kommende(hier)];
+  const mehr = (n, t) => n > 0 && h('p.leise', {}, h('a', { href: '#/planung' }, `${n} ${t}`));
+  return [h('h3', {}, 'Fällige Aufgaben'), listeOder(bald.slice(0, 5), a => aufgabenZeile(a, m.faecher.length > 0), 'Nichts fällig in den nächsten 14 Tagen.'), mehr(offen.length - Math.min(5, bald.length), bald.length ? 'weitere offen' : 'offen, später oder ohne Datum'),
+    h('h3', {}, 'Prüfungen und Termine'), listeOder(termine.slice(0, 3), t => terminZeile(t, m.faecher.length > 0), 'Noch keine Termine eingetragen.'), mehr(termine.length - 3, 'weitere Termine'), neuKnoepfe(m)];
+}
+
 function modulKarte(m) {
   const [a, b] = zeitraum(m), t = a && tageBis(a) > 0 ? `startet in ${tageBis(a)} Tagen` : b ? `noch ${Math.max(0, tageBis(b))} Tage` : '';
   return h('section.karte.modul', {}, h('h2', {}, h('a', { href: `#/modul/${m.id}` }, m.name)),
     h('p.leise', {}, [zeitText(m), t].filter(Boolean).join(' · ')),
+    planKurz(m), h('h3', {}, 'Neuste Unterlagen'),
     faecher(m).map((f, i) => {
       const li = h('ul.dateien', {}, h('li.laden', {}, 'Wird geladen …'));
       dateien(f.pfad).then(l => li.replaceChildren(...(l.length ? [...l].sort((x, y) => y.lastModifiedDateTime.localeCompare(x.lastModifiedDateTime)).slice(0, 3).map(dateiZeile) : [h('li.leise', {}, 'Noch keine Dateien')])))
         .catch(e => li.replaceChildren(h('li.leise', {}, e.message)));
-      return [h('h3', {}, h('a', { href: `#/modul/${m.id}/${i}` }, m.faecher.length ? f.name : 'Zuletzt geändert')), li];
+      return [m.faecher.length > 0 && h('h4', {}, h('a', { href: `#/modul/${m.id}/${i}` }, f.name)), li];
     }),
-    h('div.reihe', {}, h('a.knopf', { href: `#/modul/${m.id}` }, 'Alle Unterlagen'), h('a.knopf.hell', { href: `#/neu/${m.id}` }, 'Hinzufügen')));
+    h('div.reihe', {}, h('a.knopf.hell', { href: `#/modul/${m.id}` }, 'Alle Unterlagen'), h('a.knopf.hell', { href: `#/neu/${m.id}` }, 'Hochladen')));
 }
 
 function module() {
@@ -157,12 +257,17 @@ function modul(id, nr = 0) {
     if (!l.length) platz.replaceChildren(h('p.leise', {}, m.status === 'geplant' ? 'Dieses Modul ist noch geplant. Setze es auf «Aktiv», dann werden seine Ordner angelegt.' : 'Noch keine Dateien.'));
   } catch (e) { platz.replaceChildren(h('p.fehlertext', {}, e.message)); } };
   laden();
+  const ordner = m.faecher.length ? m.faecher[fs.indexOf(f)].ordner : null, hier = x => x.modul === m.id && (!x.fach || x.fach === ordner);
+  const fertig = plan.erledigte(hier), termine = [...plan.kommende(hier), ...plan.vergangene(hier)];
+  const planKarte = h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Aufgaben'), listeOder(plan.offene(hier), a => aufgabenZeile(a, false), 'Keine offenen Aufgaben.'),
+    fertig.length > 0 && h('details', {}, h('summary', {}, `Erledigt (${fertig.length})`), h('ul.planliste', {}, fertig.map(a => aufgabenZeile(a, false))))),
+  h('div', {}, h('h2', {}, 'Prüfungen und Termine'), listeOder(termine, t => terminZeile(t, false), 'Keine Termine eingetragen.'))), neuKnoepfe(m, ordner));
   return [h('a.zurueck', { href: '#/module' }, '‹ Module'), h('h1', {}, m.name),
     h('p', {}, h(`span.stueck.${m.status}`, {}, STATUS[m.status]), ' ', h('span.leise', {}, zeitText(m))),
-    h('div.reihe', {}, m.status !== 'geplant' && h('a.knopf', { href: `#/neu/${m.id}/${fs.indexOf(f)}` }, 'Hinzufügen'),
+    h('div.reihe', {}, m.status !== 'geplant' && h('a.knopf', { href: `#/neu/${m.id}/${fs.indexOf(f)}` }, 'Hochladen'),
       h('button.knopf.hell', { type: 'button', onclick: () => bearbeiten(m) }, 'Bearbeiten'),
       h('button.knopf.hell', { type: 'button', onclick: () => { platz.replaceChildren(h('p.laden', {}, 'Wird geladen …')); laden(true); } }, 'Aktualisieren')),
-    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), platz];
+    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), planKarte, platz];
 }
 
 function bearbeiten(m) {
@@ -190,7 +295,7 @@ function bearbeiten(m) {
 // ---------- Hinzufügen ----------
 function neu(id, nr = 0) {
   const ziele = D.module.filter(m => m.status === 'aktiv').flatMap(m => faecher(m).map((f, i) => ({ ...f, m, i })));
-  if (!ziele.length) return [h('h1', {}, 'Hinzufügen'), h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».')];
+  if (!ziele.length) return [h('h1', {}, 'Hochladen'), h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».')];
   const vor = Math.max(0, ziele.findIndex(z => z.m.id === id && z.i === +nr));
   const fach = h('select', {}, ziele.map((z, i) => h('option', { value: String(i), selected: i === vor }, z.m.faecher.length ? `${z.name} (${z.m.name})` : z.name)));
   const kat = h('select', {}, KAT.map(([k, t]) => h('option', { value: k }, k === 'Eingang' ? 'Eingang (später sortieren)' : t)));
@@ -208,7 +313,7 @@ function neu(id, nr = 0) {
   feld.addEventListener('change', () => los(feld.files));
   const zone = h('label.ablage', { for: 'wahl' }, h('b', {}, 'Dateien oder Foto wählen'), h('span', {}, 'Am Handy kannst du direkt fotografieren, am PC auch Dateien hierher ziehen.'), feld);
   for (const t of ['dragover', 'dragleave', 'drop']) zone.addEventListener(t, e => { e.preventDefault(); zone.classList.toggle('drueber', t === 'dragover'); if (t === 'drop') los(e.dataTransfer.files); });
-  return [h('h1', {}, 'Hinzufügen'), h('section.karte', {}, h('div.zwei', {}, h('label', {}, 'Fach', fach), h('label', {}, 'Ablegen unter', kat)), zone, liste,
+  return [h('h1', {}, 'Hochladen'), h('section.karte', {}, h('div.zwei', {}, h('label', {}, 'Fach', fach), h('label', {}, 'Ablegen unter', kat)), zone, liste,
     h('p.leise', {}, 'Neue Dateien sind sofort sichtbar. Ihr Inhalt wird beim nächsten täglichen Abgleich durchsuchbar.'))];
 }
 function sauber(d) {
@@ -286,8 +391,8 @@ function mehr() {
 }
 
 // ---------- Rahmen ----------
-const SEITEN = { '': start, module, modul, suche, neu, mehr };
-const NAV = [['', 'Start', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['module', 'Module', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'], ['neu', 'Hinzufügen', 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z'],
+const SEITEN = { '': start, module, modul, planung, suche, neu, mehr };
+const NAV = [['', 'Start', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['module', 'Module', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'], ['planung', 'Planung', 'M7 2h2v2h6V2h2v2h4v17H3V4h4zM5 9v10h14V9zm3 5l1.4-1.4 1.6 1.6 3.6-3.6L16 12l-5 5z'], ['neu', 'Hochladen', 'M12 3l6 6-1.4 1.4L13 6.8V16h-2V6.8L7.4 10.4 6 9zM4 18h16v2H4z'],
   ['suche', 'Suche', 'M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z'], ['mehr', 'Mehr', 'M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z']];
 function symbol(d) { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), p = document.createElementNS(N, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; }
 
@@ -315,14 +420,15 @@ async function los() {
   try {
     D = (await g.jsonLesen('_Dashboard/module.json')).daten;
     abgleich = await g.jsonLesen('_Dashboard/abgleich.json').then(x => x.daten, () => null);
+    await plan.laden();
     addEventListener('hashchange', zeigen); zeigen();
     // Nach längerer Pause den neusten Stand holen, damit PC und Handy gleich sind.
     let weg = 0;
     document.addEventListener('visibilitychange', versuch(async () => {
       if (document.hidden) { weg = Date.now(); return; }
       if (Date.now() - weg < 60e3 || document.querySelector('dialog,progress')) return;
-      const neuD = (await g.jsonLesen('_Dashboard/module.json')).daten; dateienCache.clear(); index = null;
-      if (JSON.stringify(neuD) !== JSON.stringify(D)) { D = neuD; zeigen(); }
+      const vor = plan.stand(), [{ daten: neuD }] = await Promise.all([g.jsonLesen('_Dashboard/module.json'), plan.laden()]); dateienCache.clear(); index = null;
+      if (JSON.stringify(neuD) !== JSON.stringify(D) || vor !== plan.stand()) { D = neuD; if (!document.querySelector('dialog')) auffrischen(); }
     }));
   } catch (e) {
     console.error(e);
