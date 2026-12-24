@@ -2,7 +2,7 @@
 import * as L from './lernen.js';
 import { heute, wann } from './planung.js';
 
-export default function ({ h, module, mod, meldung, quelleOeffnen, neu }) {
+export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) {
   const teile = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, ordner: f.ordner })) : [{ name: m.name, ordner: '' }];
   const fuelle = (e, ...k) => e.replaceChildren(...k.flat(9).filter(x => x != null && x !== false));
   const prozent = r => Math.round(100 * r.punkte / r.max);
@@ -14,6 +14,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu }) {
   function kartenStand(m, f) {
     const u = L.uebersicht(m.id, f), n = u.faellig.length + u.neu.length;
     if (!u.alle.length) return h('p.leise', {}, 'Noch keine Karteikarten.');
+    if (m.status !== 'aktiv') return [h('p.leise', {}, `${u.sicher} von ${u.alle.length} sitzen`), h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
     return [h('p', {}, n ? h('b', {}, `Heute ${n} ${n === 1 ? 'Karte' : 'Karten'}`) : h('b', {}, 'Für heute fertig'),
       n ? ` (${u.faellig.length} Wiederholung, ${u.neu.length} neu)` : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : ''),
     h('p.leise', {}, `${u.sicher} von ${u.alle.length} sitzen`, u.nochNeu > 0 && `, ${u.nochNeu} noch nie gelernt`),
@@ -25,21 +26,17 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu }) {
 
   function lernen() {
     const a = module().filter(m => m.status === 'aktiv'), alt = module().filter(m => m.status === 'abgeschlossen' && (L.karten(m.id).length || L.tests(m.id).length));
-    return [h('h1', {}, 'Lernen'), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), a.length ? h('div.zwei', {}, a.flatMap(block)) : h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».'),
+    return [h('h1', {}, 'Lernen'), plan(), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), a.length ? h('div.zwei', {}, a.flatMap(block)) : h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».'),
       alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.flatMap(block))),
       h('p.leise', {}, `Karten kommen nach ${L.ABSTAND.slice(0, 5).join(', ')} und mehr Tagen wieder, je nachdem, wie gut du sie kennst. Pro Fach gibt es höchstens ${L.NEU_PRO_TAG} neue Karten am Tag.`)];
   }
-  /** Kurzfassung für die Startseite. */
-  const kurz = m => { const z = teile(m).map(f => ({ f, u: L.uebersicht(m.id, f.ordner) })).filter(x => x.u.alle.length);
-    return z.length > 0 && [h('h3', {}, 'Heute lernen'), h('ul.planliste', {}, z.map(({ f, u }) => { const n = u.faellig.length + u.neu.length;
-      return h('li', {}, h('a.eintrag', { href: n ? `#/karten/${m.id}/${f.ordner}` : '#/lernen' }, h('span', {}, n ? `${n} Karten` : 'Karten für heute fertig'), m.faecher.length > 0 && h('small', {}, f.name))); }))]; };
   const imModul = (m, f) => h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Karteikarten'), kartenStand(m, f)), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f))));
 
   // ---------- Karteikarten ----------
   function karten(id, ordner = '', art) {
     const m = mod(id), frei = art === 'frei', f = m && teile(m).find(x => x.ordner === ordner);
     if (!f) return [h('h1', {}, 'Fach nicht gefunden')];
-    const u = L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : [...u.faellig, ...u.neu];
+    const u = L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
     let karte, offen = false;
     const zeigeKarte = () => {
@@ -133,5 +130,5 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu }) {
     }
     return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), nurFalsche ? h('p.leise', {}, 'Nur die falschen Fragen vom letzten Mal') : t.hinweis && h('p.leise', {}, t.hinweis), platz];
   }
-  return { lernen, karten, test, kurz, imModul };
+  return { lernen, karten, test, imModul };
 }

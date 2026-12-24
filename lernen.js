@@ -27,6 +27,7 @@ export const ungespeichert = () => warten.length;
 /** Eine Antwort in den Lernstand eintragen. Doppeltes Eintragen derselben Antwort ändert nichts. */
 function anwenden(s, o) {
   if (o.art === 'test') { if (!s.tests.some(t => t.id === o.erg.id)) s.tests.push(o.erg); return; }
+  if (o.art === 'gelesen') { s.gelesen ??= {}; if (!(s.gelesen[o.pfad]?.zeit >= o.zeit)) s.gelesen[o.pfad] = { tag: o.tag, zeit: o.zeit }; return; }
   const k = s.karten[o.id];
   if (k && k.zuletzt >= o.zeit) return;
   const alt = k?.stufe ?? 0, stufe = o.wert === 2 ? Math.min(alt + 1, ABSTAND.length - 1) : o.wert === 1 ? Math.max(0, alt - 1) : 0;
@@ -44,6 +45,14 @@ export function senden() {
   })();
 }
 export const antwort = (id, wert) => merken({ art: 'karte', id, wert, zeit: Date.now(), tag: heute() });
+export const gelesen = pfad => S.gelesen?.[pfad]?.tag ?? null;
+export const gelesenSetzen = (pfad, ja) => merken({ art: 'gelesen', pfad, tag: ja ? heute() : null, zeit: Date.now() });
+export const faelligAm = id => S.karten[id]?.faellig;
+/** Was heute schon gelernt wurde, für die Restzeit im Lernplan. */
+export function heuteGemacht() {
+  const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), k = Object.values(S.karten).filter(x => tag(x.zuletzt) === h);
+  return { neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h).reduce((s, t) => s + t.max, 0), dokumente: Object.values(S.gelesen ?? {}).filter(x => x.tag === h).length };
+}
 export const testSpeichern = erg => merken({ art: 'test', erg });
 
 const passt = (m, f) => s => s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
