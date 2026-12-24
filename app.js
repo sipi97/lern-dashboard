@@ -249,7 +249,7 @@ function modulKarte(m) {
     planUI.kurzStand(m), planKurz(m), h('h3', {}, 'Neuste Unterlagen'),
     faecher(m).map((f, i) => {
       const li = h('ul.dateien', {}, h('li.laden', {}, 'Wird geladen …'));
-      dateien(f.pfad).then(l => li.replaceChildren(...(l.length ? [...l].sort((x, y) => y.lastModifiedDateTime.localeCompare(x.lastModifiedDateTime)).slice(0, 3).map(d => dateiZeile(d)) : [h('li.leise', {}, 'Noch keine Dateien')])))
+      dateien(f.pfad).then(l => l.filter(d => kategorie(d, f) !== 'HWD')).then(l => li.replaceChildren(...(l.length ? l.sort((x, y) => y.lastModifiedDateTime.localeCompare(x.lastModifiedDateTime)).slice(0, 3).map(d => dateiZeile(d)) : [h('li.leise', {}, 'Noch keine Dateien')])))
         .catch(e => li.replaceChildren(h('li.leise', {}, e.message)));
       return [m.faecher.length > 0 && h('h4', {}, h('a', { href: `#/modul/${m.id}/${i}` }, f.name)), li];
     }),
@@ -270,7 +270,10 @@ function modul(id, nr = 0) {
     const l = await dateien(f.pfad, neu);
     const teil = ([k, t]) => { const x = l.filter(d => kategorie(d, f) === k).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
       return x.length > 0 && h('section.karte', {}, h('h2', {}, t, h('small', {}, ` ${x.length}`)), lernplan.LERNSTOFF.includes(k) && h('p.leise', {}, 'Häkchen = durchgearbeitet'), h('ul.dateien', {}, x.map(d => dateiZeile(d, lernplan.LERNSTOFF.includes(k))))); };
-    platz.replaceChildren(...[['', 'Allgemein'], ...KAT].map(teil).filter(Boolean));
+    const hwd = l.filter(d => kategorie(d, f) === 'HWD'), gebiet = d => { const t = d.pfad.slice(f.pfad.length + 1).split('/'); return t.length > 2 ? t[1] : ''; };
+    const vorwissen = hwd.length > 0 && h('details.karte', {}, h('summary', {}, `Vorwissen aus dem HWD (${hwd.length})`), h('p.leise', {}, 'Kopien deiner Unterlagen aus dem Wirtschaftsdiplom. Sie zählen nicht für Lernplan und Fortschritt.'),
+      [...new Set(hwd.map(gebiet))].sort().map(t => [t && h('h3', {}, t), h('ul.dateien', {}, hwd.filter(d => gebiet(d) === t).sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })).map(d => dateiZeile(d)))]));
+    platz.replaceChildren(...[...[['', 'Allgemein'], ...KAT].map(teil), vorwissen].filter(Boolean));
     if (!l.length) platz.replaceChildren(h('p.leise', {}, m.status === 'geplant' ? 'Dieses Modul ist noch geplant. Setze es auf «Aktiv», dann werden seine Ordner angelegt.' : 'Noch keine Dateien.'));
   } catch (e) { platz.replaceChildren(h('p.fehlertext', {}, e.message)); } };
   laden();
@@ -341,7 +344,7 @@ function sauber(d) {
 
 // ---------- Suche ----------
 async function indexLaden() {
-  index ??= Promise.all(D.module.filter(m => m.status !== 'geplant').map(async m => {
+  index ??= Promise.all(D.module.map(async m => {
     try { return (await g.jsonLesen(`_Dashboard/suche/${m.id}.json`)).daten.dateien.map(d => ({ ...d, m, seiten: d.seiten.map(([t, x]) => [t, x, glatt(`${t} ${x}`)]) })); }
     catch (e) { if (e.status === 404) return []; throw e; }
   })).then(x => x.flat()).catch(e => { index = null; throw e; });
@@ -353,7 +356,7 @@ function suche(text = '') {
   const los = async () => {
     const w = glatt(feld.value).split(/\s+/).filter(x => x.length > 1), nr = ++lauf;
     history.replaceState(null, '', `#/suche/${encodeURIComponent(feld.value)}`);
-    if (!w.length) return aus.replaceChildren(h('p.leise', {}, 'Durchsucht alle aktiven und abgeschlossenen Module, auch den Text auf Fotos.'));
+    if (!w.length) return aus.replaceChildren(h('p.leise', {}, 'Durchsucht alle Module, auch die Unterlagen aus dem HWD und den Text auf Fotos.'));
     aus.replaceChildren(h('p.laden', {}, 'Sucht …'));
     try {
       const alle = await indexLaden(); if (nr !== lauf) return;
