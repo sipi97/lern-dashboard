@@ -1,6 +1,8 @@
 import * as auth from './auth.js';
 import * as g from './graph.js';
 import * as plan from './planung.js';
+import * as lern from './lernen.js';
+import lernseiten from './lernseiten.js';
 
 const DEMO = location.hostname === 'localhost' && location.search === '?demo';
 const KAT = [['Eingang', 'Eingang'], ['Unterlagen', 'Unterlagen der Schule'], ['Buchseiten', 'Buchseiten'], ['Notizen', 'Notizen'],
@@ -40,6 +42,9 @@ function meldung(text, fehler) {
   document.body.append(m); setTimeout(() => m.remove(), fehler ? 9000 : 3500);
 }
 const versuch = fn => async (...a) => { try { return await fn(...a); } catch (e) { console.error(e); meldung(e.message, true); } };
+
+const lernUI = lernseiten({ h, meldung, mod, module: () => D.module, neu: () => zeigen(),
+  quelleOeffnen: versuch(async q => oeffnen({ ...await g.eintrag(q.pfad), pfad: q.pfad }, q.stelle)) });
 
 // ---------- Zeitstrahl ----------
 function zeitraum(m) {
@@ -97,7 +102,7 @@ function dateiZeile(d) {
 /** Fotos und (am PC) PDF erscheinen hier, alles andere öffnet sich in Word, PowerPoint oder OneDrive im Web. */
 async function oeffnen(d, seite) {
   const e = endung(d.name), foto = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(e), pdf = e === 'pdf' && !amHandy();
-  if (!foto && !pdf) return fenster(d.name, h('div.oeffnen', {}, seite && h('p', {}, `Gefunden: ${seite}`),
+  if (!foto && !pdf) return fenster(d.name, h('div.oeffnen', {}, seite && h('p', {}, `Stelle: ${seite}`),
     h('a.knopf', { href: d.webUrl, target: '_blank', rel: 'noopener noreferrer' }, 'In OneDrive öffnen'),
     h('p.leise', {}, 'Öffnet sich in einem neuen Fenster. Dort kannst du auch bearbeiten.')));
   const platz = h('div.vorschau', {}, h('p.laden', {}, 'Wird geladen …')), f = fenster(d.name, platz, d.webUrl);
@@ -229,7 +234,7 @@ function modulKarte(m) {
   const [a, b] = zeitraum(m), t = a && tageBis(a) > 0 ? `startet in ${tageBis(a)} Tagen` : b ? `noch ${Math.max(0, tageBis(b))} Tage` : '';
   return h('section.karte.modul', {}, h('h2', {}, h('a', { href: `#/modul/${m.id}` }, m.name)),
     h('p.leise', {}, [zeitText(m), t].filter(Boolean).join(' · ')),
-    planKurz(m), h('h3', {}, 'Neuste Unterlagen'),
+    lernUI.kurz(m), planKurz(m), h('h3', {}, 'Neuste Unterlagen'),
     faecher(m).map((f, i) => {
       const li = h('ul.dateien', {}, h('li.laden', {}, 'Wird geladen …'));
       dateien(f.pfad).then(l => li.replaceChildren(...(l.length ? [...l].sort((x, y) => y.lastModifiedDateTime.localeCompare(x.lastModifiedDateTime)).slice(0, 3).map(dateiZeile) : [h('li.leise', {}, 'Noch keine Dateien')])))
@@ -267,7 +272,7 @@ function modul(id, nr = 0) {
     h('div.reihe', {}, m.status !== 'geplant' && h('a.knopf', { href: `#/neu/${m.id}/${fs.indexOf(f)}` }, 'Hochladen'),
       h('button.knopf.hell', { type: 'button', onclick: () => bearbeiten(m) }, 'Bearbeiten'),
       h('button.knopf.hell', { type: 'button', onclick: () => { platz.replaceChildren(h('p.laden', {}, 'Wird geladen …')); laden(true); } }, 'Aktualisieren')),
-    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), planKarte, platz];
+    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), m.status !== 'geplant' && lernUI.imModul(m, ordner ?? ''), planKarte, platz];
 }
 
 function bearbeiten(m) {
@@ -382,6 +387,7 @@ function mehr() {
     knopf.disabled = false;
   } }, 'Alles herunterladen');
   return [h('h1', {}, 'Mehr'),
+    h('section.karte', {}, h('h2', {}, 'Dateien und Fotos'), h('a.knopf', { href: '#/neu' }, 'Hochladen')),
     h('section.karte', {}, h('h2', {}, 'Täglicher Abgleich'), abgleich ? [
       h('p', {}, h(`b${abgleich.ok && !alt ? '' : '.fehlertext'}`, {}, abgleich.ok ? (alt ? 'Schon länger nicht gelaufen' : 'In Ordnung') : 'Mit Fehler beendet'), `, zuletzt ${z.toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' })}`),
       h('p.leise', {}, `${abgleich.dateien} Dateien durchsuchbar. Läuft auf deinem PC, sobald er eingeschaltet ist, und erstellt dort auch ein Backup.`),
@@ -391,16 +397,16 @@ function mehr() {
 }
 
 // ---------- Rahmen ----------
-const SEITEN = { '': start, module, modul, planung, suche, neu, mehr };
-const NAV = [['', 'Start', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['module', 'Module', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'], ['planung', 'Planung', 'M7 2h2v2h6V2h2v2h4v17H3V4h4zM5 9v10h14V9zm3 5l1.4-1.4 1.6 1.6 3.6-3.6L16 12l-5 5z'], ['neu', 'Hochladen', 'M12 3l6 6-1.4 1.4L13 6.8V16h-2V6.8L7.4 10.4 6 9zM4 18h16v2H4z'],
+const SEITEN = { '': start, module, modul, lernen: lernUI.lernen, karten: lernUI.karten, test: lernUI.test, planung, suche, neu, mehr };
+const NAV = [['', 'Start', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['lernen', 'Lernen', 'M4 6h12v14H4zM6 8v10h8V8zM8 2h12v14h-2V4H8z'], ['module', 'Module', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'], ['planung', 'Planung', 'M7 2h2v2h6V2h2v2h4v17H3V4h4zM5 9v10h14V9zm3 5l1.4-1.4 1.6 1.6 3.6-3.6L16 12l-5 5z'], ['neu', 'Hochladen', 'M12 3l6 6-1.4 1.4L13 6.8V16h-2V6.8L7.4 10.4 6 9zM4 18h16v2H4z'],
   ['suche', 'Suche', 'M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z'], ['mehr', 'Mehr', 'M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z']];
 function symbol(d) { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), p = document.createElementNS(N, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; }
 
 function zeigen() {
   const [, seite = '', ...arg] = decodeURIComponent(location.hash.replace(/^#/, '')).split('/');
   document.querySelectorAll('dialog').forEach(d => d.close());
-  const aktiv = seite === 'modul' ? 'module' : seite;
-  app.replaceChildren(h('nav.haupt', { 'aria-label': 'Hauptmenü' }, h('span.marke', {}, 'Lern-Dashboard'), NAV.map(([k, t, d]) => h('a', { href: `#/${k}`, 'aria-current': k === aktiv ? 'page' : null }, symbol(d), h('span', {}, t)))),
+  const aktiv = { modul: 'module', karten: 'lernen', test: 'lernen' }[seite] ?? seite;
+  app.replaceChildren(h('nav.haupt', { 'aria-label': 'Hauptmenü' }, h('span.marke', {}, 'Lern-Dashboard'), NAV.map(([k, t, d]) => h('a' + (k === 'neu' ? '.nurpc' : ''), { href: `#/${k}`, 'aria-current': k === aktiv ? 'page' : null }, symbol(d), h('span', {}, t)))),
     h('main', {}, (SEITEN[seite] ?? start)(...arg)));
   scrollTo(0, 0);
 }
@@ -420,15 +426,16 @@ async function los() {
   try {
     D = (await g.jsonLesen('_Dashboard/module.json')).daten;
     abgleich = await g.jsonLesen('_Dashboard/abgleich.json').then(x => x.daten, () => null);
-    await plan.laden();
+    await Promise.all([plan.laden(), lern.laden()]);
+    addEventListener('online', () => lern.senden().catch(() => {}));
     addEventListener('hashchange', zeigen); zeigen();
     // Nach längerer Pause den neusten Stand holen, damit PC und Handy gleich sind.
     let weg = 0;
     document.addEventListener('visibilitychange', versuch(async () => {
       if (document.hidden) { weg = Date.now(); return; }
-      if (Date.now() - weg < 60e3 || document.querySelector('dialog,progress')) return;
-      const vor = plan.stand(), [{ daten: neuD }] = await Promise.all([g.jsonLesen('_Dashboard/module.json'), plan.laden()]); dateienCache.clear(); index = null;
-      if (JSON.stringify(neuD) !== JSON.stringify(D) || vor !== plan.stand()) { D = neuD; if (!document.querySelector('dialog')) auffrischen(); }
+      if (Date.now() - weg < 60e3 || document.querySelector('dialog,progress,.lauf')) return;
+      const vor = plan.stand(), [{ daten: neuD }] = await Promise.all([g.jsonLesen('_Dashboard/module.json'), plan.laden(), lern.laden()]); dateienCache.clear(); index = null;
+      if (JSON.stringify(neuD) !== JSON.stringify(D) || vor !== plan.stand()) { D = neuD; if (!document.querySelector('dialog,.lauf')) auffrischen(); }
     }));
   } catch (e) {
     console.error(e);

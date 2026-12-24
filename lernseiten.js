@@ -1,0 +1,137 @@
+// Seiten zum Lernen: Übersicht, Karteikarten, Probetests.
+import * as L from './lernen.js';
+import { heute, wann } from './planung.js';
+
+export default function ({ h, module, mod, meldung, quelleOeffnen, neu }) {
+  const teile = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, ordner: f.ordner })) : [{ name: m.name, ordner: '' }];
+  const fuelle = (e, ...k) => e.replaceChildren(...k.flat(9).filter(x => x != null && x !== false));
+  const prozent = r => Math.round(100 * r.punkte / r.max);
+  const mische = (l, seed) => { const a = [...l]; let s = seed; for (let i = a.length - 1; i > 0; i--) { s = (s * 1103515245 + 12345) % 2147483648; const j = Math.floor(s / 2147483648 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const quelle = q => h('button.quelle', { type: 'button', onclick: () => quelleOeffnen(q) }, `Quelle: ${q.pfad.split('/').pop().replace(/\.[^.]+$/, '').replaceAll('_', ' ')}, ${q.stelle}`);
+  const gespeichert = p => p.catch(e => { console.error(e); meldung('Keine Verbindung zu OneDrive. Deine Antwort wird später gespeichert.'); });
+
+  // ---------- Übersicht ----------
+  function kartenStand(m, f) {
+    const u = L.uebersicht(m.id, f), n = u.faellig.length + u.neu.length;
+    if (!u.alle.length) return h('p.leise', {}, 'Noch keine Karteikarten.');
+    return [h('p', {}, n ? h('b', {}, `Heute ${n} ${n === 1 ? 'Karte' : 'Karten'}`) : h('b', {}, 'Für heute fertig'),
+      n ? ` (${u.faellig.length} Wiederholung, ${u.neu.length} neu)` : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : ''),
+    h('p.leise', {}, `${u.sicher} von ${u.alle.length} sitzen`, u.nochNeu > 0 && `, ${u.nochNeu} noch nie gelernt`),
+    h('div.reihe', {}, n > 0 && h('a.knopf', { href: `#/karten/${m.id}/${f}` }, 'Karten lernen'), h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
+  }
+  const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
+  const testListe = (m, f) => { const l = L.tests(m.id, f); return l.length ? h('ul.planliste', {}, l.map(testZeile)) : h('p.leise', {}, 'Noch keine Probetests.'); };
+  const block = m => teile(m).map(f => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner), h('h3', {}, 'Probetests'), testListe(m, f.ordner)));
+
+  function lernen() {
+    const a = module().filter(m => m.status === 'aktiv'), alt = module().filter(m => m.status === 'abgeschlossen' && (L.karten(m.id).length || L.tests(m.id).length));
+    return [h('h1', {}, 'Lernen'), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), a.length ? h('div.zwei', {}, a.flatMap(block)) : h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».'),
+      alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.flatMap(block))),
+      h('p.leise', {}, `Karten kommen nach ${L.ABSTAND.slice(0, 5).join(', ')} und mehr Tagen wieder, je nachdem, wie gut du sie kennst. Pro Fach gibt es höchstens ${L.NEU_PRO_TAG} neue Karten am Tag.`)];
+  }
+  /** Kurzfassung für die Startseite. */
+  const kurz = m => { const z = teile(m).map(f => ({ f, u: L.uebersicht(m.id, f.ordner) })).filter(x => x.u.alle.length);
+    return z.length > 0 && [h('h3', {}, 'Heute lernen'), h('ul.planliste', {}, z.map(({ f, u }) => { const n = u.faellig.length + u.neu.length;
+      return h('li', {}, h('a.eintrag', { href: n ? `#/karten/${m.id}/${f.ordner}` : '#/lernen' }, h('span', {}, n ? `${n} Karten` : 'Karten für heute fertig'), m.faecher.length > 0 && h('small', {}, f.name))); }))]; };
+  const imModul = (m, f) => h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Karteikarten'), kartenStand(m, f)), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f))));
+
+  // ---------- Karteikarten ----------
+  function karten(id, ordner = '', art) {
+    const m = mod(id), frei = art === 'frei', f = m && teile(m).find(x => x.ordner === ordner);
+    if (!f) return [h('h1', {}, 'Fach nicht gefunden')];
+    const u = L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : [...u.faellig, ...u.neu];
+    const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
+    let karte, offen = false;
+    const zeigeKarte = () => {
+      karte = stapel[0]; offen = false;
+      if (!karte) return ende();
+      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}`;
+      const auf = h('button.knopf', { type: 'button', onclick: aufdecken }, 'Antwort zeigen');
+      fuelle(platz, h('div.vorne', {}, karte.vorne), auf); if (gesehen.size) auf.focus({ preventScroll: true });
+    };
+    const aufdecken = () => {
+      if (offen || !karte) return; offen = true;
+      fuelle(platz, h('div.vorne', {}, karte.vorne), h('div.hinten', { tabindex: '-1' }, karte.hinten), quelle(karte.quelle),
+        h('div.drei', {}, [['Nicht gewusst', 'rot'], ['Unsicher', ''], ['Gewusst', 'gruen']].map(([t, c], i) => h('button.knopf.hell' + (c && '.' + c), { type: 'button', onclick: () => werten(i) }, t))));
+      platz.querySelector('.hinten').focus({ preventScroll: true });
+    };
+    const werten = w => {
+      if (!offen) return; stapel.shift();
+      if (!gesehen.has(karte.id)) { gesehen.add(karte.id); zaehler[w]++; if (!frei) gespeichert(L.antwort(karte.id, w)); }
+      if (w === 0) stapel.splice(Math.min(4, stapel.length), 0, karte); // kommt in dieser Runde nochmals
+      zeigeKarte();
+    };
+    const ende = () => { platz.classList.remove('lauf'); stand.textContent = '';
+      fuelle(platz, h('h2', {}, total ? 'Geschafft!' : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gewusst, ${zaehler[1]} unsicher, ${zaehler[0]} nicht gewusst.`),
+        h('p.leise', {}, frei ? 'Freies Üben ändert deine Wiederholungen nicht.' : total ? 'Nicht gewusste Karten kommen morgen wieder, gewusste später.' : 'Du kannst trotzdem frei üben.'),
+        h('div.reihe', {}, h('a.knopf', { href: '#/lernen' }, 'Zur Übersicht'), !total && h('a.knopf.hell', { href: `#/karten/${id}/${ordner}/frei` }, 'Frei üben'))); };
+    const taste = e => {
+      if (!platz.isConnected) return document.removeEventListener('keydown', taste);
+      if (document.querySelector('dialog') || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === ' ' && !offen) { e.preventDefault(); aufdecken(); } else if (offen && '123'.includes(e.key)) werten(+e.key - 1);
+    };
+    zeigeKarte(); setTimeout(() => document.addEventListener('keydown', taste));
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${frei ? ': frei üben' : ''}`), stand, platz, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
+  }
+
+  // ---------- Probetest ----------
+  function test(id, art) {
+    const t = L.test(id); if (!t) return [h('h1', {}, 'Test nicht gefunden')];
+    const nurFalsche = art === 'falsch', letzte = L.resultate(id)[0], fragen = nurFalsche ? t.fragen.filter(f => letzte?.falsch.includes(f.id)) : t.fragen;
+    const SCHL = `lern-test-${id}${nurFalsche ? '-falsch' : ''}`;
+    let entwurf; try { entwurf = JSON.parse(localStorage.getItem(SCHL)); } catch { /* leer */ }
+    entwurf ??= { seed: Date.now() % 2147483648, a: {} };
+    const sichern = () => { try { localStorage.setItem(SCHL, JSON.stringify(entwurf)); } catch { /* privater Modus */ } };
+    const setze = (q, w) => { entwurf.a[q] = w; sichern(); hinweis.textContent = ''; bestaetigt = false; };
+    const reihe = (f, i) => f.fest ? f.optionen.map((_, j) => j) : mische(f.optionen.map((_, j) => j), (entwurf.seed + i * 7919) % 2147483648);
+    let bestaetigt = false;
+    const hinweis = h('p.fehlertext', { role: 'alert' });
+    const leer = f => { const a = entwurf.a[f.id]; return a == null || a === '' || (Array.isArray(a) && !a.length); };
+
+    const eingabe = (f, i) => {
+      if (f.typ === 'luecke') return h('input', { type: 'text', value: entwurf.a[f.id] ?? '', 'aria-label': 'Antwort', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', oninput: e => setze(f.id, e.target.value) });
+      if (f.typ === 'offen') return h('textarea', { rows: '4', 'aria-label': 'Antwort', oninput: e => setze(f.id, e.target.value) }, entwurf.a[f.id] ?? '');
+      const viele = f.typ === 'mehrfach';
+      return reihe(f, i).map(j => h('label.option', {}, h('input', { type: viele ? 'checkbox' : 'radio', name: f.id, checked: viele ? !!entwurf.a[f.id]?.includes(j) : entwurf.a[f.id] === j,
+        onchange: e => setze(f.id, viele ? (e.target.checked ? [...(entwurf.a[f.id] ?? []), j] : entwurf.a[f.id].filter(x => x !== j)) : j) }), f.optionen[j]));
+    };
+    const form = h('form.testform.lauf', { onsubmit: e => {
+      e.preventDefault(); const n = fragen.filter(leer).length;
+      if (n && !bestaetigt) { bestaetigt = true; hinweis.textContent = `${n} ${n === 1 ? 'Frage ist' : 'Fragen sind'} noch leer. Tippe nochmals auf «Auswerten», wenn du trotzdem abgeben willst.`; return; }
+      auswerten();
+    } }, fragen.map((f, i) => h('fieldset', {}, h('legend', {}, `Frage ${i + 1}`), h('p.frage', {}, f.frage), f.typ === 'mehrfach' && h('p.leise', {}, 'Wähle alle richtigen Antworten.'), eingabe(f, i))),
+    hinweis, h('button.knopf', { type: 'submit' }, 'Auswerten'));
+    const platz = h('div', {}, fragen.length ? form : h('p', {}, 'Keine falschen Fragen zum Wiederholen.'));
+
+    function auswerten() {
+      const punkte = Object.fromEntries(fragen.map(f => [f.id, leer(f) ? 0 : L.bewerten(f, entwurf.a[f.id])])), kopf = h('section.karte', { 'aria-live': 'polite' }), wurzel = h('div.lauf', {}); let fertig = false;
+      const text = (f, a) => f.optionen ? [a].flat().map(j => f.optionen[j]).join(' / ') : a;
+      const stand = () => {
+        const offen = fragen.filter(f => punkte[f.id] == null).length;
+        if (offen) return fuelle(kopf, h('h2', {}, 'Fast fertig'), h('p', {}, `Vergleiche noch ${offen === 1 ? 'eine offene Antwort' : `${offen} offene Antworten`} mit der Beispiellösung und bewerte sie selber. Danach siehst du dein Resultat.`));
+        const summe = fragen.reduce((s, f) => s + punkte[f.id], 0), themen = {};
+        for (const f of fragen) { const x = themen[f.thema] ??= [0, 0]; x[0] += punkte[f.id]; x[1]++; }
+        const erg = { punkte: summe, max: fragen.length };
+        if (!fertig) { fertig = true; wurzel.classList.remove('lauf'); try { localStorage.removeItem(SCHL); } catch { /* egal */ }
+          if (!nurFalsche) gespeichert(L.testSpeichern({ id: `${t.id}-${Date.now()}`, test: t.id, zeit: Date.now(), tag: heute(), ...erg, falsch: fragen.filter(f => punkte[f.id] < 1).map(f => f.id), themen })); }
+        const schlecht = fragen.some(f => punkte[f.id] < 1), r = nurFalsche ? [] : L.resultate(t.id).slice(1, 6);
+        fuelle(kopf, h('h2', {}, 'Resultat'), h('p.gross', {}, `${prozent(erg)} %`), h('p', {}, `${summe} von ${erg.max} Punkten`, nurFalsche && ' (Übungslauf, wird nicht gezählt)'),
+          h('h3', {}, 'Nach Thema'), h('ul.themen', {}, Object.entries(themen).sort((a, b) => a[1][0] / a[1][1] - b[1][0] / b[1][1]).map(([n, [a, b]]) => h('li', {}, h('span', {}, n), h('meter', { min: '0', max: String(b), value: String(a), 'aria-label': `${n}: ${a} von ${b}` }), h('b', {}, `${a}/${b}`)))),
+          r.length > 0 && h('p.leise', {}, `Frühere Resultate: ${r.map(x => `${prozent(x)} %`).join(', ')}`),
+          h('div.reihe', {}, schlecht && !nurFalsche && h('a.knopf', { href: `#/test/${t.id}/falsch` }, 'Falsche wiederholen'), h('button.knopf.hell', { type: 'button', onclick: neu }, 'Nochmals'), h('a.knopf.hell', { href: '#/lernen' }, 'Übersicht')));
+      };
+      const zeile = (f, i) => {
+        const k = h('section.karte.antwort', {}), male = () => { const p = punkte[f.id], a = entwurf.a[f.id];
+          k.className = `karte antwort ${p === 1 ? 'gut' : p == null ? '' : p ? 'halb' : 'schlecht'}`;
+          fuelle(k, h('p.leise', {}, `Frage ${i + 1}: ${p == null ? 'selber bewerten' : p === 1 ? '✓ richtig' : p ? 'teilweise richtig' : '✗ falsch'}`), h('p.frage', {}, f.frage),
+            h('p', {}, 'Deine Antwort: ', h('b', {}, leer(f) ? 'keine' : text(f, a))), f.typ === 'offen' ? h('p', {}, 'Beispiellösung: ', h('b', {}, f.richtig)) : p < 1 && h('p', {}, 'Richtig: ', h('b', {}, f.typ === 'luecke' ? f.richtig[0] : text(f, f.richtig))),
+            f.erklaerung && h('p', {}, f.erklaerung), quelle(f.quelle),
+            f.typ === 'offen' && !leer(f) && !fertig && h('div.drei', {}, [['Falsch', 0], ['Teilweise', 0.5], ['Richtig', 1]].map(([n, w]) => h('button.knopf.hell', { type: 'button', onclick: () => { punkte[f.id] = w; stand(); male(); } }, n)))); };
+        male(); return k;
+      };
+      wurzel.append(kopf, ...fragen.map(zeile)); fuelle(platz, wurzel); stand(); scrollTo(0, 0);
+    }
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), nurFalsche ? h('p.leise', {}, 'Nur die falschen Fragen vom letzten Mal') : t.hinweis && h('p.leise', {}, t.hinweis), platz];
+  }
+  return { lernen, karten, test, kurz, imModul };
+}

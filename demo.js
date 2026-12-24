@@ -16,6 +16,15 @@ const bild = await (await fetch('icon-512.png')).blob(); set('M6/Deutsch/Notizen
 set('_Dashboard/suche/06.json', mk('', JSON.stringify({ version: 1, dateien: [
   { pfad: 'M6/Deutsch/Unterlagen/Skript_Gesprächsführung_mit_einem_sehr_langen_Namen_Teil_1.pdf', fach: 'Kommunikation', seiten: [['S. 1', 'Einleitung und Überblick'], ['S. 7', 'Das Kritikgespräch: Führungskräfte grüssen zuerst, dann nennen sie die Fakten. <img src=x onerror=alert(1)>']] },
   { pfad: 'M6/Deutsch/Notizen/Tafelbild.png', fach: 'Kommunikation', ocr: true, seiten: [['Foto', 'Harvard Konzept Führung']] }] }), 'application/json'));
+const Q = { pfad: 'M6/Deutsch/Unterlagen/Skript_Gesprächsführung_mit_einem_sehr_langen_Namen_Teil_1.pdf', stelle: 'S. 7' };
+set('_Dashboard/lernen/demo.json', mk('', JSON.stringify({ version: 1, id: 'D', titel: 'Demo', modul: '06', fach: 'Deutsch',
+  karten: Array.from({ length: 13 }, (_, i) => ({ id: `D-${String(i).padStart(2, '0')}`, vorne: `Frage ${i}\nzweite Zeile`, hinten: `Antwort ${i} <b>x</b>`, quelle: Q })),
+  tests: [{ id: 'D-T', titel: 'Demotest', hinweis: 'Erfunden', fragen: [
+    { id: 'q1', typ: 'wahl', thema: 'A', frage: 'Was ist richtig?', optionen: ['ja', 'nein', 'vielleicht'], richtig: 0, erklaerung: 'Weil ja.', quelle: Q },
+    { id: 'q2', typ: 'mehrfach', thema: 'A', frage: 'Welche zwei?', optionen: ['eins', 'zwei', 'drei'], richtig: [0, 2], erklaerung: 'Eins und drei.', quelle: Q },
+    { id: 'q3', typ: 'luecke', thema: 'B', frage: "I ___ here.", richtig: ["don't work"], erklaerung: '', quelle: Q },
+    { id: 'q4', typ: 'offen', thema: 'B', frage: 'Formuliere.', richtig: 'Beispiel.', erklaerung: 'Prüfe selber.', quelle: Q }] }] }), 'application/json'));
+set('_Dashboard/lernen/kaputt.json', mk('', '{kaputt', 'application/json'));
 const echt = globalThis.fetch.bind(globalThis), json = (d, s = 200) => new Response(JSON.stringify(d), { status: s });
 const item = p => ({ id: 'id:' + p, name: p.split('/').pop(), webUrl: 'https://example.invalid/', ...(F.has(p) ? { size: F.get(p).blob.size, lastModifiedDateTime: F.get(p).t, eTag: 'v' + F.get(p).v, file: { mimeType: F.get(p).blob.type }, '@microsoft.graph.downloadUrl': 'demo:' + p } : { folder: { childCount: 1 } }) });
 globalThis.__demo = { F, O };
