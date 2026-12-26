@@ -67,7 +67,7 @@ export const hwdDokument = pfad => /^(HWD|Repetition)[-_]/.test(pfad.split('/').
 const passt = (m, f) => s => !s.freiwillig && s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
 export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.stufe ? (s.karten ?? []).map(k => ({ ...k, stufe: s.stufe })) : s.karten ?? []); // stufe: A2, B1 oder B2
 export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []).filter(t => !t.art);
-/** Lese- und Hörtexte: Tests mit art «lesen» oder «hoeren» und einem Text. */
+/** Lese- und Hörtexte und Aufgaben zum Sprachgebrauch: Tests mit art «lesen», «hoeren» oder «sprache». */
 export const texte = (m, f) => saetze.filter(passt(m, f)).flatMap(s => (s.tests ?? []).filter(t => t.art).map(t => ({ ...t, stufe: s.stufe })));
 /** Der nächste Text einer Art ist der erste noch nie gemachte, sonst der am längsten zurückliegende. */
 export function textStand(m, f, art) {

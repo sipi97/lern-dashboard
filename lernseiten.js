@@ -153,12 +153,12 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       wurzel.append(kopf, ...fragen.map(zeile)); fuelle(platz, wurzel); stand(); scrollTo(0, 0);
     }
     // Lesetext steht über den Fragen. Ein Hörtext wird vorgelesen und ist erst nach dem Auswerten zu lesen.
-    const lesetext = t.art && h('div.lesetext', { lang: 'en' }, t.text.split('\n').filter(z => z.trim()).map(z => h('p', {}, z)));
+    const lesetext = t.text && h('div.lesetext', { lang: 'en' }, t.text.split('\n').filter(z => z.trim()).map(z => h('p', {}, z)));
     const nachlesen = t.art === 'hoeren' && h('details', { hidden: true }, h('summary', {}, 'Text zum Nachlesen'), lesetext);
     const spielen = () => { if (!abspielen(t.text, { A2: 0.8, B1: 0.9 }[t.stufe] ?? 1)) return meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.'); addEventListener('hashchange', still, { once: true }); };
     const kopfzeile = [t.art && t.stufe && `Stufe ${t.stufe}`, nurFalsche ? 'Nur die falschen Fragen vom letzten Mal' : t.hinweis].filter(Boolean).join(' · ');
     return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), kopfzeile && h('p.leise', {}, kopfzeile),
-      t.art === 'lesen' && h('section.karte', {}, lesetext),
+      lesetext && t.art !== 'hoeren' && h('section.karte', {}, lesetext),
       t.art === 'hoeren' && h('section.karte', {}, h('p', {}, 'Lies zuerst die Fragen. Höre den Text dann zweimal, wie in der Prüfung.'), h('div.reihe', {}, h('button.knopf', { type: 'button', onclick: spielen }, 'Anhören'), h('button.knopf.hell', { type: 'button', onclick: still }, 'Stopp')), nachlesen), platz];
   }
   return { lernen, karten, test, texte, imModul, uebung: ueb.uebung };

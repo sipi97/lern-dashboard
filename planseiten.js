@@ -114,7 +114,7 @@ export default function (o) {
     const s = Object.keys(ART).map(a => L.uebungStand(m.id, undefined, a)), zahl = k => s.reduce((n, x) => n + k(x), 0);
     if (zahl(x => x.alle.length)) p.push(['Sätze, die sitzen', zahl(x => x.sicher), zahl(x => x.alle.length)]);
     if (docs.length) p.push(['Unterlagen durchgearbeitet', docs.filter(d => L.gelesen(d.pfad)).length, docs.length]);
-    const tx = L.texte(m.id); if (tx.length) p.push(['Lese- und Hörtexte gemacht', tx.filter(t => L.resultate(t.id).length).length, tx.length]);
+    const tx = L.texte(m.id); if (tx.length) p.push(['Prüfungsaufgaben gemacht', tx.filter(t => L.resultate(t.id).length).length, tx.length]);
     if (ts.length) p.push(['Probetests, letztes Resultat', Math.round(letzte.reduce((s, r) => s + 100 * r.punkte / r.max, 0) / ts.length), 100, '%']);
     return { teile: p, gesamt: p.length ? Math.round(100 * p.reduce((s, x) => s + x[1] / x[2], 0) / p.length) : null, aufgaben: aufg };
   }

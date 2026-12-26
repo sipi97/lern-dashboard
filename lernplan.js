@@ -12,11 +12,12 @@ export const minutenProTag = e => e.tage.length ? Math.round(e.stundenProWoche *
 const lerntagNr = (s, tage) => { const i = [...tage].sort().indexOf(wochentag(s)); return i < 0 ? null : Math.floor((nr(s) + 3) / 7) * tage.length + i; };
 export const lerntage = (von, bis, tage) => { let n = 0; for (let d = von; d <= bis; d = plus(d, 1)) if (tage.includes(wochentag(d))) n++; return n; };
 
-/** Zwei Lerntage pro Woche haben einen Text: einer zum Lesen, einer zum Hören. Bei einem Lerntag pro Woche wechseln sich die Wochen ab. */
+/** Drei Lerntage pro Woche haben eine Prüfungsaufgabe: Lesen, Hören, Use of English. Bei weniger als drei Lerntagen wechseln sich die Arten ab. */
 export function textArt(tag, tage) {
-  const l = [...tage].sort(), i = l.indexOf(wochentag(tag)), a = Math.floor((l.length - 1) / 3), b = l.length - 1 - a;
-  if (i < 0) return null;
-  return a === b ? (Math.floor((nr(tag) + 3) / 7) % 2 ? 'hoeren' : 'lesen') : i === a ? 'lesen' : i === b ? 'hoeren' : null;
+  const n = lerntagNr(tag, tage), l = tage.length; if (n == null) return null;
+  if (l < 3) return ['lesen', 'hoeren', 'sprache'][n % 3];
+  const i = n % l, a = Math.floor((l - 1) / 3), b = l - 1 - a, c = [...Array(l).keys()].reverse().find(x => x !== a && x !== b); // nicht am ersten Lerntag: Dort sind nach dem Wochenende am meisten Wiederholungen
+  return i === a ? 'lesen' : i === b ? 'hoeren' : i === c ? 'sprache' : null;
 }
 
 /** Schwerpunktfach eines Tages oder null, wenn kein Lerntag ist. */
