@@ -2,6 +2,7 @@
 import * as L from './lernen.js';
 import { gewicht } from './planseiten.js';
 import { heute, wann } from './planung.js';
+import uebungen, { ART } from './uebungen.js';
 
 export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) {
   const teile = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, ordner: f.ordner })) : [{ name: m.name, ordner: '' }];
@@ -10,6 +11,9 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   const mische = (l, seed) => { const a = [...l]; let s = seed; for (let i = a.length - 1; i > 0; i--) { s = (s * 1103515245 + 12345) % 2147483648; const j = Math.floor(s / 2147483648 * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const quelle = q => h('button.quelle', { type: 'button', onclick: () => quelleOeffnen(q) }, `Quelle: ${q.pfad.split('/').pop().replace(/\.[^.]+$/, '').replaceAll('_', ' ')}, ${q.stelle}`);
   const gespeichert = p => p.catch(e => { console.error(e); meldung('Keine Verbindung zu OneDrive. Deine Antwort wird später gespeichert.'); });
+
+  const ueb = uebungen({ h, mod, meldung, teile, fuelle, mische, quelle, gespeichert });
+  const mitSaetzen = (m, f) => Object.keys(ART).some(a => L.uebung(m.id, f, a).length);
 
   // ---------- Übersicht ----------
   function kartenStand(m, f) {
@@ -23,8 +27,8 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   }
   const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
   const testListe = (m, f) => { const l = L.tests(m.id, f); return l.length ? h('ul.planliste', {}, l.map(testZeile)) : h('p.leise', {}, 'Noch keine Probetests.'); };
-  const block = ({ m, f }) => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner), h('h3', {}, 'Probetests'), testListe(m, f.ordner));
-  const hatStoff = (m, f) => L.karten(m.id, f).length > 0 || L.tests(m.id, f).length > 0;
+  const block = ({ m, f }) => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), mitSaetzen(m, f.ordner) ? ueb.liste(m, f.ordner) : [h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner)], h('h3', {}, 'Probetests'), testListe(m, f.ordner));
+  const hatStoff = (m, f) => mitSaetzen(m, f) || L.karten(m.id, f).length > 0 || L.tests(m.id, f).length > 0;
   /** Auffrischung aus dem HWD: zugeklappt, freiwillig, ausserhalb des Lernplans. */
   const hwdSatz = s => h('section.karte', {}, h('h2', {}, s.titel), h('p.leise', {}, `${s.karten?.length ?? 0} Karteikarten`),
     s.karten?.length > 0 && h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${s.modul}/${s.id}/hwd` }, 'Karten üben')), s.tests?.length > 0 && h('ul.planliste', {}, s.tests.map(testZeile)));
@@ -40,7 +44,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.map(block))),
       h('p.leise', {}, `Karten kommen nach ${L.ABSTAND.slice(0, 5).join(', ')} und mehr Tagen wieder, je nachdem, wie gut du sie kennst. Pro Fach gibt es höchstens ${L.NEU_PRO_TAG} neue Karten am Tag.`)];
   }
-  const imModul = (m, f) => [m.status !== 'geplant' && h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Karteikarten'), kartenStand(m, f)), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f)))), auffrischung(m.id, f)];
+  const imModul = (m, f) => [m.status !== 'geplant' && h('section.karte', {}, h('div.zwei', {}, h('div', {}, mitSaetzen(m, f) ? [h('h2', {}, 'Üben'), ueb.liste(m, f)] : [h('h2', {}, 'Karteikarten'), kartenStand(m, f)]), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f)))), auffrischung(m.id, f)];
 
   // ---------- Karteikarten ----------
   function karten(id, ordner = '', art) {
@@ -140,5 +144,5 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     }
     return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), nurFalsche ? h('p.leise', {}, 'Nur die falschen Fragen vom letzten Mal') : t.hinweis && h('p.leise', {}, t.hinweis), platz];
   }
-  return { lernen, karten, test, imModul };
+  return { lernen, karten, test, imModul, uebung: ueb.uebung };
 }

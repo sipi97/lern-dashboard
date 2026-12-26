@@ -3,6 +3,7 @@ import * as g from './graph.js';
 import * as P from './lernplan.js';
 import * as L from './lernen.js';
 import * as plan from './planung.js';
+import { ART } from './uebungen.js';
 
 const DATEI = '_Dashboard/einstellungen.json', WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export const LERNSTOFF = ['Unterlagen', 'Buchseiten', 'Zusammenfassungen'];
@@ -22,11 +23,12 @@ export default function (o) {
   // ---------- Daten für die Berechnung ----------
   async function lage() {
     return Promise.all(aktive().flatMap(m => teile(m).map(async t => {
-      const u = L.uebersicht(m.id, t.ordner), hier = x => x.modul === m.id && (!x.fach || x.fach === t.ordner), nurHier = x => x.modul === m.id && (x.fach ?? '') === t.ordner;
+      const u = L.uebersicht(m.id, t.ordner), saetze = Object.keys(ART).map(art => ({ art, ...L.uebungStand(m.id, t.ordner, art) })).filter(x => x.alle.length), hier = x => x.modul === m.id && (!x.fach || x.fach === t.ordner), nurHier = x => x.modul === m.id && (x.fach ?? '') === t.ordner;
       const pr = plan.kommende(hier).find(x => ['Prüfung', 'Test'].includes(x.art)), ende = zeitraum(m)[1], docs = await lernstoff(t);
       const erstes = t === teile(m)[0] || t.ordner === m.faecher[0]?.ordner;
       return { key: `${m.id}|${t.ordner}`, name: t.name, m, ordner: t.ordner, gewicht: gewicht(m.id, t.ordner), pruefung: pr?.datum ?? null, termin: pr, frist: pr?.datum ?? (ende ? iso(ende) : null),
-        faellig: u.faellig.length, neu: u.neu.length, nochNeu: u.nochNeu, karten: u.alle.length, begonnen: u.alle.length - u.nochNeu, kartenIds: u.alle,
+        faellig: u.faellig.length, neu: u.neu.length, nochNeu: u.nochNeu, karten: u.alle.length, begonnen: u.alle.length - u.nochNeu, kartenIds: [...u.alle, ...saetze.flatMap(x => x.alle)],
+        uebungen: saetze.map(x => ({ art: x.art, faellig: x.faellig.length, neu: x.neu.length })),
         dokumente: docs.filter(d => !L.gelesen(d.pfad)), tests: L.tests(m.id, t.ordner).map(x => ({ id: x.id, titel: x.titel, fragen: x.fragen.length, letzter: L.resultate(x.id)[0]?.tag })),
         // Aufgaben für das ganze Modul zählen beim ersten Fach, damit sie nur einmal erscheinen.
         aufgaben: plan.offene(x => nurHier(x) || (erstes && m.faecher.length > 0 && x.modul === m.id && !x.fach)) };
@@ -34,7 +36,7 @@ export default function (o) {
   }
   function gemacht() {
     const t = plan.heute(), z = L.heuteGemacht();
-    return z.wiederholt * P.MIN.faellig + z.neu * P.MIN.neu + z.fragen * P.MIN.frage + z.dokumente * P.MIN.dokument + plan.erledigte(a => a.erledigtAm === t && mod(a.modul)?.status === 'aktiv').length * P.MIN.aufgabe;
+    return z.wiederholt * P.MIN.faellig + z.neu * P.MIN.neu + z.satzWiederholt * P.MIN.satzFaellig + z.satzNeu * P.MIN.satzNeu + z.fragen * P.MIN.frage + z.dokumente * P.MIN.dokument + plan.erledigte(a => a.erledigtAm === t && mod(a.modul)?.status === 'aktiv').length * P.MIN.aufgabe;
   }
 
   // ---------- Lernplan ----------
@@ -42,6 +44,7 @@ export default function (o) {
   const abhaken = (text, tun) => { const b = h('button.knopf.hell.klein', { type: 'button', onclick: versuch(async () => { b.disabled = true; try { await tun(); auffrischen(); } catch (e) { b.disabled = false; throw e; } }) }, text); return b; };
   function zeile(x) {
     const f = x.f, wo = f.m.faecher.length ? f.name : f.m.name;
+    if (x.art === 'uebung') return punkt(x.min, ART[x.uebung], `${wo} · ${[x.faellig && `${x.faellig} Wiederholung`, x.neu && `${x.neu} neu`].filter(Boolean).join(', ')}`, `#/uebung/${f.m.id}/${f.ordner}/${x.uebung}${x.neu ? '' : '/faellig'}`);
     if (x.art === 'karten') return punkt(x.min, 'Karteikarten', `${wo} · ${[x.faellig && `${x.faellig} Wiederholung`, x.neu && `${x.neu} neu`].filter(Boolean).join(', ')}`, `#/karten/${f.m.id}/${f.ordner}${x.neu ? '' : '/faellig'}`);
     if (x.art === 'test') return punkt(x.min, `Probetest: ${x.test.titel}`, `${wo} · ${x.test.fragen} Fragen`, `#/test/${x.test.id}`);
     if (x.art === 'dokument') return punkt(x.min, `Durcharbeiten: ${schoen(x.dokument)}`, wo, null, versuch(() => oeffnen(x.dokument)), abhaken('Gemacht', () => L.gelesenSetzen(x.dokument.pfad, true)));
@@ -70,7 +73,7 @@ export default function (o) {
     const alle = fs.flatMap(f => f.kartenIds.map(k => L.faelligAm(k.id))).filter(Boolean);
     return h('ol.woche', {}, Array.from({ length: 7 }, (_, i) => {
       const d = P.plus(t, i), f = P.fokus(d, fs, E), n = alle.filter(x => i ? x === d : x <= d).length, da = x => mod(x.modul)?.status === 'aktiv';
-      const texte = [...plan.kommende(x => da(x) && x.datum === d).map(x => h('b', {}, `${x.art}: ${x.titel}`)), ...plan.offene(a => da(a) && a.faellig === d).map(a => `Fällig: ${a.titel}`), n > 0 && `${n} Karten wiederholen`].filter(Boolean);
+      const texte = [...plan.kommende(x => da(x) && x.datum === d).map(x => h('b', {}, `${x.art}: ${x.titel}`)), ...plan.offene(a => da(a) && a.faellig === d).map(a => `Fällig: ${a.titel}`), n > 0 && `${n} ${n === 1 ? 'Wiederholung' : 'Wiederholungen'}`].filter(Boolean);
       return h('li' + (f ? '' : '.frei'), {}, h('span.tag', {}, i ? WT[P.wochentag(d)] : 'Heute'), h('div', {}, h('span', {}, f ? `${P.minutenProTag(E)} Min, Schwerpunkt ${f.name}` : 'frei'), texte.map(x => h('small', {}, x))));
     }));
   }
@@ -105,6 +108,8 @@ export default function (o) {
     const docs = (await Promise.all(teile(m).map(lernstoff))).flat(), u = L.uebersicht(m.id), ts = L.tests(m.id), aufg = [plan.erledigte(a => a.modul === m.id).length, plan.offene(a => a.modul === m.id).length];
     const letzte = ts.map(t => L.resultate(t.id)[0]).filter(Boolean), p = [];
     if (u.alle.length) p.push(['Karten, die sitzen', u.sicher, u.alle.length]);
+    const s = Object.keys(ART).map(a => L.uebungStand(m.id, undefined, a)), zahl = k => s.reduce((n, x) => n + k(x), 0);
+    if (zahl(x => x.alle.length)) p.push(['Sätze, die sitzen', zahl(x => x.sicher), zahl(x => x.alle.length)]);
     if (docs.length) p.push(['Unterlagen durchgearbeitet', docs.filter(d => L.gelesen(d.pfad)).length, docs.length]);
     if (ts.length) p.push(['Probetests, letztes Resultat', Math.round(letzte.reduce((s, r) => s + 100 * r.punkte / r.max, 0) / ts.length), 100, '%']);
     return { teile: p, gesamt: p.length ? Math.round(100 * p.reduce((s, x) => s + x[1] / x[2], 0) / p.length) : null, aufgaben: aufg };

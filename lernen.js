@@ -5,6 +5,7 @@ import { heute } from './planung.js';
 const ORDNER = '_Dashboard/lernen', STAND = '_Dashboard/lernstand.json', LEER = { version: 1, karten: {}, tests: [] }, WARTE = 'lern-warteschlange';
 export const ABSTAND = [1, 3, 7, 14, 30, 60, 120]; // Tage bis zur nächsten Wiederholung je Stufe
 export const NEU_PRO_TAG = 10; // pro Fach
+export const SAETZE_PRO_TAG = 5; // neue Sätze pro Tag und Übungsart
 export const defekt = [];
 let saetze = [], S = structuredClone(LEER), warten = [], laeuft = null;
 
@@ -50,8 +51,8 @@ export const gelesenSetzen = (pfad, ja) => merken({ art: 'gelesen', pfad, tag: j
 export const faelligAm = id => S.karten[id]?.faellig;
 /** Was heute schon gelernt wurde, für die Restzeit im Lernplan. */
 export function heuteGemacht() {
-  const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), k = Object.values(S.karten).filter(x => tag(x.zuletzt) === h);
-  return { neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
+  const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), alle = Object.entries(S.karten).filter(([, x]) => tag(x.zuletzt) === h), k = alle.filter(([id]) => !id.includes(':')).map(x => x[1]), s = alle.filter(([id]) => id.includes(':')).map(x => x[1]);
+  return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
 }
 export const testSpeichern = erg => merken({ art: 'test', erg });
 
@@ -64,10 +65,22 @@ export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?
 export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach, freiwillig: !!s.freiwillig }; } };
 export const resultate = id => S.tests.filter(t => t.test === id).sort((a, b) => b.zeit - a.zeit);
 
-export function uebersicht(m, f) {
-  const alle = karten(m, f), h = heute(), z = k => S.karten[k.id];
+/** Sprachübungen aus ganzen Sätzen. Jeder Satz hat je Übungsart einen eigenen Lernstand (id mit «:en», «:de», «:sp»). */
+export function uebung(m, f, art) {
+  const l = saetze.filter(passt(m, f)), s = l.flatMap(x => x.saetze ?? []), basis = x => ({ id: `${x.id}:${art}`, quelle: x.quelle });
+  if (art === 'en') return s.map(x => ({ ...basis(x), frage: x.de, loesungen: [x.en, ...(x.auchEn ?? [])], regel: x.regel }));
+  // Um die Hälfte versetzt, damit nicht am gleichen Tag die eben gesehene Lösung abgefragt wird.
+  if (art === 'de') { const n = Math.floor(s.length / 2); return [...s.slice(n), ...s.slice(0, n)].map(x => ({ ...basis(x), frage: x.en, loesungen: [x.de, ...(x.auchDe ?? [])] })); }
+  const fragen = l.flatMap(x => x.sprechfragen ?? []).map(x => ({ ...basis(x), satz: x.en, deutsch: x.de, beispiel: x.beispiel })), aus = [];
+  s.forEach((x, i) => { aus.push({ ...basis(x), satz: x.en, deutsch: x.de }); if (i % 4 === 3 && fragen.length) aus.push(fragen.shift()); });
+  return [...aus, ...fragen];
+}
+export const uebersicht = (m, f) => stapelStand(karten(m, f), NEU_PRO_TAG);
+export const uebungStand = (m, f, art) => stapelStand(uebung(m, f, art), SAETZE_PRO_TAG);
+function stapelStand(alle, neuProTag) {
+  const h = heute(), z = k => S.karten[k.id];
   const faellig = alle.filter(k => z(k) && z(k).faellig <= h).sort((a, b) => z(a).faellig.localeCompare(z(b).faellig));
-  const platz = Math.max(0, NEU_PRO_TAG - alle.filter(k => z(k)?.erst === h).length), neu = alle.filter(k => !z(k));
+  const platz = Math.max(0, neuProTag - alle.filter(k => z(k)?.erst === h).length), neu = alle.filter(k => !z(k));
   const naechste = alle.map(k => z(k)?.faellig).filter(d => d > h).sort()[0];
   return { alle, faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => z(k)?.stufe >= 3).length, naechste };
 }

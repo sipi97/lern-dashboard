@@ -1,7 +1,7 @@
 // Rechnet aus, was heute und in den nächsten Tagen dran ist. Reine Berechnung ohne Anzeige und ohne Netz.
 // Regeln: Fällige Wiederholungen und dringende Aufgaben kommen immer zuerst. Die restliche Lernzeit gehört einem Schwerpunktfach.
 // Ab 14 Tagen vor einer Prüfung ist es dieses Fach, sonst wechseln sich die Fächer ab (nach Gewicht).
-export const MIN = { faellig: 0.5, neu: 1, frage: 1, dokument: 25, aufgabe: 30 };
+export const MIN = { faellig: 0.5, neu: 1, satzFaellig: 1, satzNeu: 1.5, frage: 1, dokument: 25, aufgabe: 30 };
 export const VORGABE = { version: 1, stundenProWoche: 3, tage: [0, 2, 4, 6], gewicht: {} }; // Mo, Mi, Fr, So
 const nr = s => Math.round(Date.parse(s + 'T00:00Z') / 864e5);
 export const plus = (s, n) => new Date((nr(s) + n) * 864e5).toISOString().slice(0, 10);
@@ -16,7 +16,7 @@ export const lerntage = (von, bis, tage) => { let n = 0; for (let d = von; d <= 
 export function fokus(tag, faecher, e) {
   const n = lerntagNr(tag, e.tage); if (n == null) return null;
   let l = faecher.filter(f => f.gewicht > 0);
-  const mitStoff = l.filter(f => f.karten || f.dokumente.length || f.aufgaben.length); // Ein Fach ohne Stoff bekommt keinen Schwerpunkttag.
+  const mitStoff = l.filter(f => f.karten || f.uebungen?.length || f.dokumente.length || f.aufgaben.length); // Ein Fach ohne Stoff bekommt keinen Schwerpunkttag.
   if (mitStoff.length) l = mitStoff;
   const bald = l.filter(f => f.pruefung && diff(tag, f.pruefung) >= 0 && diff(tag, f.pruefung) <= 14);
   if (bald.length) l = bald;
@@ -24,7 +24,7 @@ export function fokus(tag, faecher, e) {
   return rad.length ? rad[n % rad.length] : null;
 }
 
-/** faecher: [{key, gewicht, pruefung, faellig, neu, begonnen, karten, dokumente: [], tests: [{id, titel, fragen, letzter}], aufgaben: [{faellig}]}] */
+/** faecher: [{key, gewicht, pruefung, faellig, neu, begonnen, karten, uebungen: [{art, faellig, neu}], dokumente: [], tests: [{id, titel, fragen, letzter}], aufgaben: [{faellig}]}] */
 export function heutePlan(tag, faecher, e, gemacht = 0) {
   const lerntag = e.tage.includes(wochentag(tag)), budget = lerntag ? minutenProTag(e) : 0, liste = [], haupt = fokus(tag, faecher, e);
   let rest = budget - gemacht;
@@ -37,11 +37,15 @@ export function heutePlan(tag, faecher, e, gemacht = 0) {
     const neu = lerntag && nimmNeu(f) ? f.neu : 0;
     if (f.faellig || neu) { dazu('karten', f, f.faellig * MIN.faellig + neu * MIN.neu, { faellig: f.faellig, neu }); if (neu) drin.add(f); }
   }
+  for (const f of reihe) for (const u of f.uebungen ?? []) {
+    const neu = lerntag && u.neu && passt(u.neu * MIN.satzNeu) ? u.neu : 0;
+    if (u.faellig || neu) dazu('uebung', f, u.faellig * MIN.satzFaellig + neu * MIN.satzNeu, { uebung: u.art, faellig: u.faellig, neu });
+  }
   for (const f of faecher) for (const a of f.aufgaben) if (a.faellig && diff(tag, a.faellig) <= 2) { dazu('aufgabe', f, MIN.aufgabe, { aufgabe: a }); drin.add(a); }
   if (lerntag) for (const f of reihe) {
     const nah = f.pruefung && diff(tag, f.pruefung) <= 14;
     const test = f.tests.filter(t => !t.letzter || diff(t.letzter, tag) >= (nah ? 3 : 21)).sort((a, b) => (a.letzter ?? '').localeCompare(b.letzter ?? ''))[0];
-    if (test && (nah || f.begonnen >= f.karten / 2) && passt(test.fragen * MIN.frage)) dazu('test', f, test.fragen * MIN.frage, { test });
+    if (test && (nah || f.begonnen >= Math.min(30, f.karten / 2)) && passt(test.fragen * MIN.frage)) dazu('test', f, test.fragen * MIN.frage, { test });
     if (f !== haupt && f.neu && !drin.has(f) && passt(f.neu * MIN.neu)) {
       const k = liste.find(x => x.art === 'karten' && x.f === f);
       if (k) { k.neu = f.neu; k.min += f.neu * MIN.neu; rest -= f.neu * MIN.neu; } else dazu('karten', f, f.neu * MIN.neu, { faellig: 0, neu: f.neu });
