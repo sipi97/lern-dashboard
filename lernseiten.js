@@ -2,7 +2,7 @@
 import * as L from './lernen.js';
 import { gewicht } from './planseiten.js';
 import { heute, wann } from './planung.js';
-import uebungen, { ART } from './uebungen.js';
+import uebungen, { ART, TEXT, abspielen, still } from './uebungen.js';
 
 export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) {
   const teile = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, ordner: f.ordner })) : [{ name: m.name, ordner: '' }];
@@ -13,7 +13,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   const gespeichert = p => p.catch(e => { console.error(e); meldung('Keine Verbindung zu OneDrive. Deine Antwort wird später gespeichert.'); });
 
   const ueb = uebungen({ h, mod, meldung, teile, fuelle, mische, quelle, gespeichert });
-  const mitSaetzen = (m, f) => Object.keys(ART).some(a => L.uebung(m.id, f, a).length);
+  const mitSaetzen = (m, f) => Object.keys(ART).some(a => L.uebung(m.id, f, a).length) || L.texte(m.id, f).length > 0;
 
   // ---------- Übersicht ----------
   function kartenStand(m, f) {
@@ -87,6 +87,13 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${frei ? ': frei üben' : ''}`), stand, platz, fertig, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
   }
 
+  // ---------- Lese- und Hörtexte ----------
+  function texte(id, ordner, art) {
+    const l = mod(id) && TEXT[art] ? L.textStand(id, ordner, art).alle : [];
+    if (!l.length) return [h('h1', {}, 'Keine Texte gefunden')];
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, TEXT[art]), ['A2', 'B1', 'B2'].filter(s => l.some(t => t.stufe === s)).map(s => h('section.karte', {}, h('h2', {}, `Stufe ${s}`), h('ul.planliste', {}, l.filter(t => t.stufe === s).map(testZeile))))];
+  }
+
   // ---------- Probetest ----------
   function test(id, art) {
     const t = L.test(id); if (!t) return [h('h1', {}, 'Test nicht gefunden')];
@@ -117,6 +124,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     const platz = h('div', {}, fragen.length ? form : h('p', {}, 'Keine falschen Fragen zum Wiederholen.'));
 
     function auswerten() {
+      if (nachlesen) nachlesen.hidden = false;
       const punkte = Object.fromEntries(fragen.map(f => [f.id, leer(f) ? 0 : L.bewerten(f, entwurf.a[f.id])])), kopf = h('section.karte', { 'aria-live': 'polite' }), wurzel = h('div.lauf', {}); let fertig = false;
       const text = (f, a) => f.optionen ? [a].flat().map(j => f.optionen[j]).join(' / ') : a;
       const stand = () => {
@@ -144,7 +152,14 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       };
       wurzel.append(kopf, ...fragen.map(zeile)); fuelle(platz, wurzel); stand(); scrollTo(0, 0);
     }
-    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), nurFalsche ? h('p.leise', {}, 'Nur die falschen Fragen vom letzten Mal') : t.hinweis && h('p.leise', {}, t.hinweis), platz];
+    // Lesetext steht über den Fragen. Ein Hörtext wird vorgelesen und ist erst nach dem Auswerten zu lesen.
+    const lesetext = t.art && h('div.lesetext', { lang: 'en' }, t.text.split('\n').filter(z => z.trim()).map(z => h('p', {}, z)));
+    const nachlesen = t.art === 'hoeren' && h('details', { hidden: true }, h('summary', {}, 'Text zum Nachlesen'), lesetext);
+    const spielen = () => { if (!abspielen(t.text, { A2: 0.8, B1: 0.9 }[t.stufe] ?? 1)) return meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.'); addEventListener('hashchange', still, { once: true }); };
+    const kopfzeile = [t.art && t.stufe && `Stufe ${t.stufe}`, nurFalsche ? 'Nur die falschen Fragen vom letzten Mal' : t.hinweis].filter(Boolean).join(' · ');
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), kopfzeile && h('p.leise', {}, kopfzeile),
+      t.art === 'lesen' && h('section.karte', {}, lesetext),
+      t.art === 'hoeren' && h('section.karte', {}, h('p', {}, 'Lies zuerst die Fragen. Höre den Text dann zweimal, wie in der Prüfung.'), h('div.reihe', {}, h('button.knopf', { type: 'button', onclick: spielen }, 'Anhören'), h('button.knopf.hell', { type: 'button', onclick: still }, 'Stopp')), nachlesen), platz];
   }
-  return { lernen, karten, test, imModul, uebung: ueb.uebung };
+  return { lernen, karten, test, texte, imModul, uebung: ueb.uebung };
 }

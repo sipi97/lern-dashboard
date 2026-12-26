@@ -57,7 +57,7 @@ export const faelligAm = id => S.karten[id]?.faellig;
 export function heuteGemacht() {
   const hwd = new Set(freiwillige().flatMap(s => (s.karten ?? []).map(k => k.id)));
   const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), alle = Object.entries(S.karten).filter(([id, x]) => !hwd.has(id) && tag(x.zuletzt) === h), k = alle.filter(([id]) => !id.includes(':')).map(x => x[1]), s = alle.filter(([id]) => id.includes(':')).map(x => x[1]);
-  return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
+  return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), texte: S.tests.filter(t => t.tag === h && test(t.test)?.art).length, dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
 }
 export const testSpeichern = erg => merken({ art: 'test', erg });
 
@@ -66,8 +66,16 @@ export const freiwillige = (m, f) => saetze.filter(s => s.freiwillig && (m === u
 export const hwdDokument = pfad => /^(HWD|Repetition)[-_]/.test(pfad.split('/').pop());
 const passt = (m, f) => s => !s.freiwillig && s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
 export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.stufe ? (s.karten ?? []).map(k => ({ ...k, stufe: s.stufe })) : s.karten ?? []); // stufe: A2, B1 oder B2
-export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []);
-export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach, freiwillig: !!s.freiwillig }; } };
+export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []).filter(t => !t.art);
+/** Lese- und Hörtexte: Tests mit art «lesen» oder «hoeren» und einem Text. */
+export const texte = (m, f) => saetze.filter(passt(m, f)).flatMap(s => (s.tests ?? []).filter(t => t.art).map(t => ({ ...t, stufe: s.stufe })));
+/** Der nächste Text einer Art ist der erste noch nie gemachte, sonst der am längsten zurückliegende. */
+export function textStand(m, f, art) {
+  const alle = texte(m, f).filter(t => t.art === art).map(t => ({ ...t, letzter: resultate(t.id)[0] }));
+  const naechster = alle.find(t => !t.letzter) ?? [...alle].sort((a, b) => a.letzter.zeit - b.letzter.zeit)[0], inStufe = alle.filter(t => t.stufe === naechster?.stufe);
+  return { alle, naechster, stufe: naechster?.stufe, stufeGemacht: inStufe.filter(t => t.letzter).length, stufeTotal: inStufe.length };
+}
+export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach, stufe: s.stufe, freiwillig: !!s.freiwillig }; } };
 export const resultate = id => S.tests.filter(t => t.test === id).sort((a, b) => b.zeit - a.zeit);
 
 /** Sprachübungen aus ganzen Sätzen. Jeder Satz hat je Übungsart einen eigenen Lernstand (id mit «:en», «:de», «:sp»). */

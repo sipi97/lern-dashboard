@@ -35,6 +35,22 @@ function vorlesen(text) {
   synth.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = v?.lang ?? 'en-GB'; if (v) u.voice = v; u.rate = 0.9; synth.speak(u); return true;
 }
 
+/** Liest einen längeren Text Satz für Satz vor. Zeilen mit «Name: » sind ein Gespräch: Die zweite Person spricht tiefer. */
+export function abspielen(text, tempo = 0.9) {
+  if (!synth) return false;
+  const v = stimme(), namen = []; if (!v && synth.getVoices().length) return false;
+  synth.cancel();
+  for (const zeile of text.split('\n')) {
+    const m = zeile.match(/^([A-Z][a-z]+): (.*)$/), nr = m ? (namen.includes(m[1]) ? namen.indexOf(m[1]) : namen.push(m[1]) - 1) : 0;
+    for (const satz of (m ? m[2] : zeile).match(/.+?[.!?]+(?=\s+[A-Z]|$)|.+$/g) ?? []) {
+      const u = new SpeechSynthesisUtterance(satz.trim()); u.lang = v?.lang ?? 'en-GB'; if (v) u.voice = v; u.rate = tempo; u.pitch = nr % 2 ? 0.7 : 1; synth.speak(u);
+    }
+  }
+  return true;
+}
+export const still = () => synth?.cancel();
+export const TEXT = { lesen: 'Lesen', hoeren: 'Hören' };
+
 export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespeichert }) {
   const sprich = t => vorlesen(t) || meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.');
   const hoeren = (text, name = 'Computerstimme') => h('button.knopf.hell', { type: 'button', onclick: () => sprich(text) }, name);
@@ -46,7 +62,9 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
         h('small', {}, da ? h('b', {}, `Heute ${[u.faellig.length && `${u.faellig.length} Wiederholung`, u.neu.length && `${u.neu.length} neu`].filter(Boolean).join(', ')}`) : 'Für heute fertig', da ? '' : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : '', u.stufe ? ` · Stufe ${u.stufe}: ${u.stufeGewusst} von ${u.stufeTotal} gewusst` : ` · ${u.gewusst} von ${u.alle.length} gewusst`)),
       da && h('a.knopf.hell.klein', { href: href + '/frei', 'aria-label': `${titel}: frei üben` }, 'Frei üben')); };
     const k = L.uebersicht(m.id, f), arten = [k.alle.length && ['Karteikarten', k, `#/karten/${m.id}/${f}`], ...Object.keys(ART).map(a => { const u = L.uebungStand(m.id, f, a); return u.alle.length && [ART[a], u, `#/uebung/${m.id}/${f}/${a}`]; })].filter(Boolean);
-    return h('ul.planliste', {}, arten.map((x, i) => zeile(i + 1, ...x)));
+    const texte = Object.keys(TEXT).map(a => [a, L.textStand(m.id, f, a)]).filter(x => x[1].alle.length);
+    return h('ul.planliste', {}, arten.map((x, i) => zeile(i + 1, ...x)), texte.map(([a, t], i) => h('li', {}, h('a.eintrag', { href: `#/test/${t.naechster.id}` }, h('span', {}, `${arten.length + i + 1}. ${TEXT[a]}`),
+      h('small', {}, `Nächster Text: ${t.naechster.titel} · Stufe ${t.stufe}: ${t.stufeGemacht} von ${t.stufeTotal} gemacht`)), h('a.knopf.hell.klein', { href: `#/texte/${m.id}/${f}/${a}`, 'aria-label': `${TEXT[a]}: alle Texte` }, 'Alle Texte'))));
   }
 
   function uebung(id, ordner, art, wie) {

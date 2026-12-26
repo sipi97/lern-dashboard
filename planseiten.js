@@ -3,7 +3,7 @@ import * as g from './graph.js';
 import * as P from './lernplan.js';
 import * as L from './lernen.js';
 import * as plan from './planung.js';
-import { ART } from './uebungen.js';
+import { ART, TEXT } from './uebungen.js';
 
 const DATEI = '_Dashboard/einstellungen.json', WT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 export const LERNSTOFF = ['Unterlagen', 'Buchseiten', 'Zusammenfassungen'];
@@ -29,6 +29,8 @@ export default function (o) {
       return { key: `${m.id}|${t.ordner}`, name: t.name, m, ordner: t.ordner, gewicht: gewicht(m.id, t.ordner), pruefung: pr?.datum ?? null, termin: pr, frist: pr?.datum ?? (ende ? iso(ende) : null),
         faellig: u.faellig.length, neu: u.neu.length, nochNeu: u.nochNeu, karten: u.alle.length, begonnen: u.alle.length - u.nochNeu, kartenIds: [...u.alle, ...saetze.flatMap(x => x.alle)],
         uebungen: saetze.map(x => ({ art: x.art, faellig: x.faellig.length, neu: x.neu.length })),
+        // Texte nur bis zur Stufe, auf der die Karteikarten stehen.
+        texte: L.texte(m.id, t.ordner).filter(x => !u.stufe || x.stufe <= u.stufe).map(x => { const r = L.resultate(x.id)[0]; return { id: x.id, titel: x.titel, art: x.art, fragen: x.fragen.length, letzter: r?.tag, gut: !!r && r.punkte / r.max >= 0.8 }; }),
         dokumente: docs.filter(d => !L.gelesen(d.pfad)), tests: L.tests(m.id, t.ordner).map(x => ({ id: x.id, titel: x.titel, fragen: x.fragen.length, letzter: L.resultate(x.id)[0]?.tag })),
         // Aufgaben für das ganze Modul zählen beim ersten Fach, damit sie nur einmal erscheinen.
         aufgaben: plan.offene(x => nurHier(x) || (erstes && m.faecher.length > 0 && x.modul === m.id && !x.fach)) };
@@ -36,7 +38,7 @@ export default function (o) {
   }
   function gemacht() {
     const t = plan.heute(), z = L.heuteGemacht();
-    return z.wiederholt * P.MIN.faellig + z.neu * P.MIN.neu + z.satzWiederholt * P.MIN.satzFaellig + z.satzNeu * P.MIN.satzNeu + z.fragen * P.MIN.frage + z.dokumente * P.MIN.dokument + plan.erledigte(a => a.erledigtAm === t && mod(a.modul)?.status === 'aktiv').length * P.MIN.aufgabe;
+    return z.wiederholt * P.MIN.faellig + z.neu * P.MIN.neu + z.satzWiederholt * P.MIN.satzFaellig + z.satzNeu * P.MIN.satzNeu + z.fragen * P.MIN.frage + z.texte * P.MIN.text + z.dokumente * P.MIN.dokument + plan.erledigte(a => a.erledigtAm === t && mod(a.modul)?.status === 'aktiv').length * P.MIN.aufgabe;
   }
 
   // ---------- Lernplan ----------
@@ -46,6 +48,7 @@ export default function (o) {
     const f = x.f, wo = f.m.faecher.length ? f.name : f.m.name;
     if (x.art === 'uebung') return punkt(x.min, ART[x.uebung], `${wo} · ${[x.faellig && `${x.faellig} Wiederholung`, x.neu && `${x.neu} neu`].filter(Boolean).join(', ')}`, `#/uebung/${f.m.id}/${f.ordner}/${x.uebung}${x.neu ? '' : '/faellig'}`);
     if (x.art === 'karten') return punkt(x.min, 'Karteikarten', `${wo} · ${[x.faellig && `${x.faellig} Wiederholung`, x.neu && `${x.neu} neu`].filter(Boolean).join(', ')}`, `#/karten/${f.m.id}/${f.ordner}${x.neu ? '' : '/faellig'}`);
+    if (x.art === 'text') return punkt(x.min, `${TEXT[x.text.art]}: ${x.text.titel}`, `${wo} · ${x.text.fragen} Fragen`, `#/test/${x.text.id}`);
     if (x.art === 'test') return punkt(x.min, `Probetest: ${x.test.titel}`, `${wo} · ${x.test.fragen} Fragen`, `#/test/${x.test.id}`);
     if (x.art === 'dokument') return punkt(x.min, `Durcharbeiten: ${schoen(x.dokument)}`, wo, null, versuch(() => oeffnen(x.dokument)), abhaken('Gemacht', () => L.gelesenSetzen(x.dokument.pfad, true)));
     const spaet = x.aufgabe.faellig < plan.heute();
@@ -111,6 +114,7 @@ export default function (o) {
     const s = Object.keys(ART).map(a => L.uebungStand(m.id, undefined, a)), zahl = k => s.reduce((n, x) => n + k(x), 0);
     if (zahl(x => x.alle.length)) p.push(['Sätze, die sitzen', zahl(x => x.sicher), zahl(x => x.alle.length)]);
     if (docs.length) p.push(['Unterlagen durchgearbeitet', docs.filter(d => L.gelesen(d.pfad)).length, docs.length]);
+    const tx = L.texte(m.id); if (tx.length) p.push(['Lese- und Hörtexte gemacht', tx.filter(t => L.resultate(t.id).length).length, tx.length]);
     if (ts.length) p.push(['Probetests, letztes Resultat', Math.round(letzte.reduce((s, r) => s + 100 * r.punkte / r.max, 0) / ts.length), 100, '%']);
     return { teile: p, gesamt: p.length ? Math.round(100 * p.reduce((s, x) => s + x[1] / x[2], 0) / p.length) : null, aufgaben: aufg };
   }
