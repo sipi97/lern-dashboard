@@ -65,14 +65,14 @@ export const testSpeichern = erg => merken({ art: 'test', erg });
 export const freiwillige = (m, f) => saetze.filter(s => s.freiwillig && (m === undefined || s.modul === m) && (f === undefined || (s.fach ?? '') === f));
 export const hwdDokument = pfad => /^(HWD|Repetition)[-_]/.test(pfad.split('/').pop());
 const passt = (m, f) => s => !s.freiwillig && s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
-export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.karten ?? []);
+export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.stufe ? (s.karten ?? []).map(k => ({ ...k, stufe: s.stufe })) : s.karten ?? []); // stufe: A2, B1 oder B2
 export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []);
 export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach, freiwillig: !!s.freiwillig }; } };
 export const resultate = id => S.tests.filter(t => t.test === id).sort((a, b) => b.zeit - a.zeit);
 
 /** Sprachübungen aus ganzen Sätzen. Jeder Satz hat je Übungsart einen eigenen Lernstand (id mit «:en», «:de», «:sp»). */
 export function uebung(m, f, art) {
-  const l = saetze.filter(passt(m, f)), s = l.flatMap(x => x.saetze ?? []), basis = x => ({ id: `${x.id}:${art}`, quelle: x.quelle });
+  const l = saetze.filter(passt(m, f)), s = l.flatMap(x => x.saetze ?? []), stufe = new Map(l.flatMap(x => [...(x.saetze ?? []), ...(x.sprechfragen ?? [])].map(y => [y.id, x.stufe]))), basis = x => ({ id: `${x.id}:${art}`, quelle: x.quelle, stufe: stufe.get(x.id) });
   if (art === 'en') return s.map(x => ({ ...basis(x), frage: x.de, loesungen: [x.en, ...(x.auchEn ?? [])], regel: x.regel }));
   // In jedem Satzpaket um die Hälfte versetzt, damit nicht am gleichen Tag die eben gesehene Lösung abgefragt wird.
   if (art === 'de') { const versetzt = l.flatMap(({ saetze: p = [] }) => { const n = Math.floor(p.length / 2); return [...p.slice(n), ...p.slice(0, n)]; }); return versetzt.map(x => ({ ...basis(x), frage: x.en, loesungen: [x.de, ...(x.auchDe ?? [])] })); }
@@ -95,7 +95,8 @@ function stapelStand(alle, neuProTag) {
   const faellig = alle.filter(k => z(k) && z(k).faellig <= h).sort((a, b) => z(a).faellig.localeCompare(z(b).faellig));
   const platz = Math.max(0, neuProTag - alle.filter(k => z(k)?.erst === h).length), neu = alle.filter(k => !z(k));
   const naechste = alle.map(k => z(k)?.faellig).filter(d => d > h).sort()[0];
-  return { alle, gewusst: gewusst(alle), faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => abstand(k.id)[z(k)?.stufe] >= 14).length, naechste };
+  const stufe = (neu[0] ?? alle.at(-1))?.stufe, inStufe = stufe ? alle.filter(k => k.stufe === stufe) : []; // Stufe der nächsten neuen Karte
+  return { alle, gewusst: gewusst(alle), stufe, stufeGewusst: gewusst(inStufe), stufeTotal: inStufe.length, faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => abstand(k.id)[z(k)?.stufe] >= 14).length, naechste };
 }
 
 const glatt = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/ß/g, 'ss').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim().replace(/[.!]$/, '');

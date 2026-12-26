@@ -58,7 +58,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       karte = stapel[0]; offen = false;
       if (!karte) return ende();
       fertig.hidden = !gesehen.size;
-      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}`;
+      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${karte.stufe ? ` · Stufe ${karte.stufe}` : ''}`;
       const auf = h('button.knopf', { type: 'button', onclick: aufdecken }, 'Antwort zeigen');
       fuelle(platz, h('div.vorne', {}, karte.vorne), auf); if (gesehen.size) auf.focus({ preventScroll: true });
     };

@@ -43,7 +43,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
   function liste(m, f) {
     const zeile = (nr, titel, u, href) => { const n = u.faellig.length + u.neu.length, da = m.status === 'aktiv' && n > 0;
       return h('li', {}, h('a.eintrag', { href: href + (da ? '' : '/frei') }, h('span', {}, `${nr}. ${titel}`),
-        h('small', {}, da ? h('b', {}, `Heute ${[u.faellig.length && `${u.faellig.length} Wiederholung`, u.neu.length && `${u.neu.length} neu`].filter(Boolean).join(', ')}`) : 'Für heute fertig', da ? '' : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : '', ` · ${u.gewusst} von ${u.alle.length} gewusst`)),
+        h('small', {}, da ? h('b', {}, `Heute ${[u.faellig.length && `${u.faellig.length} Wiederholung`, u.neu.length && `${u.neu.length} neu`].filter(Boolean).join(', ')}`) : 'Für heute fertig', da ? '' : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : '', u.stufe ? ` · Stufe ${u.stufe}: ${u.stufeGewusst} von ${u.stufeTotal} gewusst` : ` · ${u.gewusst} von ${u.alle.length} gewusst`)),
       da && h('a.knopf.hell.klein', { href: href + '/frei', 'aria-label': `${titel}: frei üben` }, 'Frei üben')); };
     const k = L.uebersicht(m.id, f), arten = [k.alle.length && ['Karteikarten', k, `#/karten/${m.id}/${f}`], ...Object.keys(ART).map(a => { const u = L.uebungStand(m.id, f, a); return u.alle.length && [ART[a], u, `#/uebung/${m.id}/${f}/${a}`]; })].filter(Boolean);
     return h('ul.planliste', {}, arten.map((x, i) => zeile(i + 1, ...x)));
@@ -67,7 +67,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     function zeige() {
       k = stapel[0]; if (!k) return ende();
       fertig.hidden = !gesehen.size;
-      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}`;
+      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${k.stufe ? ` · Stufe ${k.stufe}` : ''}`;
       (art === 'sp' ? sprechen : schreiben)();
     }
     const ende = () => { aufraeumen(); aufraeumen = () => {}; fertig.hidden = true; platz.classList.remove('lauf'); stand.textContent = '';
