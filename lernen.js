@@ -82,10 +82,11 @@ export function uebung(m, f, art) {
   });
 }
 export const gewusst = alle => alle.filter(k => S.karten[k.id]?.stufe > 0).length;
-/** Runde zum freien Üben: zuerst was noch nicht sitzt oder fällig ist, dann Neues der Reihe nach, zuletzt schon Gewusstes. */
+/** Runde zum freien Üben: höchstens zur Hälfte, was noch nicht gewusst oder fällig ist, dann Neues der Reihe nach. Reicht das nicht, mehr Offenes und zuletzt Gewusstes. */
 export function freieRunde(alle, n) {
   const h = heute(), z = k => S.karten[k.id], offen = k => z(k) && (!z(k).stufe || z(k).faellig <= h);
-  return [...alle.filter(offen), ...alle.filter(k => !z(k)), ...alle.filter(k => z(k) && !offen(k)).sort((a, b) => z(a).zuletzt - z(b).zuletzt)].slice(0, n);
+  const alt = f => alle.filter(k => z(k) && offen(k) === f).sort((a, b) => z(a).zuletzt - z(b).zuletzt), o = alt(true), halb = Math.ceil(n / 2);
+  return [...o.slice(0, halb), ...alle.filter(k => !z(k)).slice(0, n - Math.min(halb, o.length)), ...o.slice(halb), ...alt(false)].slice(0, n);
 }
 export const uebersicht = (m, f) => stapelStand(karten(m, f), NEU_PRO_TAG);
 export const uebungStand = (m, f, art) => stapelStand(uebung(m, f, art), SAETZE_PRO_TAG);
