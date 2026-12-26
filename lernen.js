@@ -7,7 +7,7 @@ export const ABSTAND = [1, 3, 7, 14, 30, 60, 120]; // Tage bis zur nächsten Wie
 const SATZ_ABSTAND = [1, 7, 21, 60, 120]; // Sätze kommen seltener wieder, dafür kommen mehr neue.
 const abstand = id => id.includes(':') ? SATZ_ABSTAND : ABSTAND;
 export const NEU_PRO_TAG = 10; // pro Fach
-export const SAETZE_PRO_TAG = 2; // neue Sätze pro Tag und Übungsart
+export const SAETZE_PRO_TAG = 3; // neue Sätze pro Tag und Übungsart
 export const defekt = [];
 let saetze = [], S = structuredClone(LEER), warten = [], laeuft = null;
 
