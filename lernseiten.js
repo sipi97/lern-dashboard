@@ -25,7 +25,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     h('p.leise', {}, `${u.gewusst} von ${u.alle.length} gewusst, ${u.sicher} sitzen`, u.nochNeu > 0 && `, ${u.nochNeu} noch nie gelernt`),
     h('div.reihe', {}, n > 0 && h('a.knopf', { href: `#/karten/${m.id}/${f}` }, 'Karten lernen'), h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
   }
-  const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
+  const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, t.art === 'schreiben' ? `${t.woerter[0]} bis ${t.woerter[1]} Wörter` : `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
   const testListe = (m, f) => { const l = L.tests(m.id, f); return l.length ? h('ul.planliste', {}, l.map(testZeile)) : h('p.leise', {}, 'Noch keine Probetests.'); };
   const block = ({ m, f }) => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), mitSaetzen(m, f.ordner) ? ueb.liste(m, f.ordner) : [h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner)], h('h3', {}, 'Probetests'), testListe(m, f.ordner));
   const hatStoff = (m, f) => mitSaetzen(m, f) || L.karten(m.id, f).length > 0 || L.tests(m.id, f).length > 0;
@@ -94,9 +94,52 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, TEXT[art]), ['A2', 'B1', 'B2'].filter(s => l.some(t => t.stufe === s)).map(s => h('section.karte', {}, h('h2', {}, `Stufe ${s}`), h('ul.planliste', {}, l.filter(t => t.stufe === s).map(testZeile))))];
   }
 
+  // ---------- Schreibaufgabe: Text schreiben, mit dem Mustertext vergleichen, selber bewerten ----------
+  // Der eigene Text bleibt als Entwurf auf dem Gerät und wird nie gespeichert oder verschickt. Gespeichert wird nur die Selbstbewertung.
+  function schreiben(t) {
+    const SCHL = `lern-text-${t.id}`, [von, bis] = t.woerter, absaetze = s => s.split('\n').filter(z => z.trim()).map(z => h('p', {}, z));
+    let alt = ''; try { alt = localStorage.getItem(SCHL) ?? ''; } catch { /* leer */ }
+    const zahl = h('p.leise', { 'aria-live': 'polite' }), hinweis = h('p.fehlertext', { role: 'alert' }), unten = h('div', {});
+    const woerter = () => feld.value.trim().split(/\s+/).filter(Boolean).length;
+    const zaehle = () => { const n = woerter(); zahl.textContent = `${n} ${n === 1 ? 'Wort' : 'Wörter'} · Ziel ${von} bis ${bis}`; };
+    const feld = h('textarea', { rows: '12', lang: 'en', 'aria-label': 'Dein Text', oninput: () => { zaehle(); hinweis.textContent = ''; try { localStorage.setItem(SCHL, feld.value); } catch { /* privater Modus */ } } }, alt);
+    const knopf = h('button.knopf', { type: 'button', onclick: () => {
+      if (woerter() < von / 2) return void (hinweis.textContent = 'Schreibe zuerst deinen Text. Den Mustertext siehst du erst danach.');
+      feld.readOnly = true; knopf.hidden = true; vergleichen();
+    } }, 'Fertig, vergleichen');
+
+    function vergleichen() {
+      const punkte = {}, maler = [], kopf = h('section.karte', { 'aria-live': 'polite' }); let fertig = false;
+      const stand = () => {
+        const offen = t.fragen.filter(f => punkte[f.id] == null).length;
+        if (offen) return fuelle(kopf, h('h2', {}, 'Selber bewerten'), h('p', {}, `Vergleiche deinen Text mit dem Mustertext und beantworte ${offen === 1 ? 'die letzte Frage' : `die ${offen} Fragen`} oben ehrlich.`));
+        const erg = { punkte: t.fragen.reduce((s, f) => s + punkte[f.id], 0), max: t.fragen.length }, themen = {};
+        for (const f of t.fragen) { const x = themen[f.thema] ??= [0, 0]; x[0] += punkte[f.id]; x[1]++; }
+        fertig = true; try { localStorage.removeItem(SCHL); } catch { /* egal */ }
+        gespeichert(L.testSpeichern({ id: `${t.id}-${Date.now()}`, test: t.id, zeit: Date.now(), tag: heute(), ...erg, falsch: t.fragen.filter(f => punkte[f.id] < 1).map(f => f.id), themen }));
+        maler.forEach(m => m());
+        fuelle(kopf, h('h2', {}, 'Deine Bewertung'), h('p.gross', {}, `${prozent(erg)} %`), h('p', {}, `${erg.punkte} von ${erg.max} Punkten`),
+          h('p.leise', {}, 'Dein Text wird nicht gespeichert. Kopiere ihn, wenn du ihn behalten willst.'),
+          h('div.reihe', {}, h('button.knopf.hell', { type: 'button', onclick: neu }, 'Nochmals'), h('a.knopf.hell', { href: '#/lernen' }, 'Übersicht')));
+      };
+      const zeile = f => {
+        const k = h('section.karte.antwort', {}), male = () => { const p = punkte[f.id];
+          k.className = `karte antwort ${p === 1 ? 'gut' : p == null ? '' : p ? 'halb' : 'schlecht'}`;
+          fuelle(k, h('p.leise', {}, f.thema, p != null && `: ${p === 1 ? 'ja' : p ? 'teilweise' : 'nein'}`), h('p.frage', {}, f.frage), h('p', {}, f.richtig), quelle(f.quelle),
+            !fertig && h('div.drei', {}, [['Nein', 0], ['Teilweise', 0.5], ['Ja', 1]].map(([n, w]) => h('button.knopf.hell', { type: 'button', onclick: () => { punkte[f.id] = w; male(); stand(); } }, n)))); };
+        maler.push(male); male(); return k;
+      };
+      fuelle(unten, h('section.karte', {}, h('h2', {}, 'Mustertext'), h('div.lesetext', { lang: 'en' }, absaetze(t.muster)), h('p.leise', {}, 'Eigener Mustertext. Es gibt viele andere gute Lösungen.')), t.fragen.map(zeile), kopf); stand();
+    }
+    zaehle();
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, t.titel), h('p.leise', {}, [t.stufe && `Stufe ${t.stufe}`, t.hinweis].filter(Boolean).join(' · ')),
+      h('section.karte', {}, h('div.lesetext', { lang: 'en' }, absaetze(t.text))), h('section.karte', {}, feld, zahl, hinweis, knopf), unten];
+  }
+
   // ---------- Probetest ----------
   function test(id, art) {
     const t = L.test(id); if (!t) return [h('h1', {}, 'Test nicht gefunden')];
+    if (t.art === 'schreiben') return schreiben(t);
     const nurFalsche = art === 'falsch', letzte = L.resultate(id)[0], fragen = nurFalsche ? t.fragen.filter(f => letzte?.falsch.includes(f.id)) : t.fragen;
     const SCHL = `lern-test-${id}${nurFalsche ? '-falsch' : ''}`;
     let entwurf; try { entwurf = JSON.parse(localStorage.getItem(SCHL)); } catch { /* leer */ }

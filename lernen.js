@@ -57,7 +57,7 @@ export const faelligAm = id => S.karten[id]?.faellig;
 export function heuteGemacht() {
   const hwd = new Set(freiwillige().flatMap(s => (s.karten ?? []).map(k => k.id)));
   const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), alle = Object.entries(S.karten).filter(([id, x]) => !hwd.has(id) && tag(x.zuletzt) === h), k = alle.filter(([id]) => !id.includes(':')).map(x => x[1]), s = alle.filter(([id]) => id.includes(':')).map(x => x[1]);
-  return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), texte: S.tests.filter(t => t.tag === h && test(t.test)?.art).length, dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
+  return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), texte: S.tests.filter(t => t.tag === h && test(t.test)?.art).length, schreibzeit: S.tests.filter(t => t.tag === h).reduce((s, t) => s + (test(t.test)?.minuten ?? 0), 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
 }
 export const testSpeichern = erg => merken({ art: 'test', erg });
 
@@ -67,7 +67,7 @@ export const hwdDokument = pfad => /^(HWD|Repetition)[-_]/.test(pfad.split('/').
 const passt = (m, f) => s => !s.freiwillig && s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
 export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.stufe ? (s.karten ?? []).map(k => ({ ...k, stufe: s.stufe })) : s.karten ?? []); // stufe: A2, B1 oder B2
 export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []).filter(t => !t.art);
-/** Lese- und Hörtexte und Aufgaben zum Sprachgebrauch: Tests mit art «lesen», «hoeren» oder «sprache». */
+/** Prüfungsaufgaben: Tests mit art «lesen», «hoeren», «sprache» oder «schreiben». */
 export const texte = (m, f) => saetze.filter(passt(m, f)).flatMap(s => (s.tests ?? []).filter(t => t.art).map(t => ({ ...t, stufe: s.stufe })));
 /** Der nächste Text einer Art ist der erste noch nie gemachte, sonst der am längsten zurückliegende. */
 export function textStand(m, f, art) {

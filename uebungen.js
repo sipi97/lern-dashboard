@@ -49,7 +49,7 @@ export function abspielen(text, tempo = 0.9) {
   return true;
 }
 export const still = () => synth?.cancel();
-export const TEXT = { lesen: 'Lesen', hoeren: 'Hören', sprache: 'Use of English' };
+export const TEXT = { lesen: 'Lesen', hoeren: 'Hören', sprache: 'Use of English', schreiben: 'Texte schreiben' };
 
 export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespeichert }) {
   const sprich = t => vorlesen(t) || meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.');
@@ -64,7 +64,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     const k = L.uebersicht(m.id, f), arten = [k.alle.length && ['Karteikarten', k, `#/karten/${m.id}/${f}`], ...Object.keys(ART).map(a => { const u = L.uebungStand(m.id, f, a); return u.alle.length && [ART[a], u, `#/uebung/${m.id}/${f}/${a}`]; })].filter(Boolean);
     const texte = Object.keys(TEXT).map(a => [a, L.textStand(m.id, f, a)]).filter(x => x[1].alle.length);
     return h('ul.planliste', {}, arten.map((x, i) => zeile(i + 1, ...x)), texte.map(([a, t], i) => h('li', {}, h('a.eintrag', { href: `#/test/${t.naechster.id}` }, h('span', {}, `${arten.length + i + 1}. ${TEXT[a]}`),
-      h('small', {}, `Als Nächstes: ${t.naechster.titel} · Stufe ${t.stufe}: ${t.stufeGemacht} von ${t.stufeTotal} gemacht`)), h('a.knopf.hell.klein', { href: `#/texte/${m.id}/${f}/${a}`, 'aria-label': `${TEXT[a]}: alle ${a === 'sprache' ? 'Aufgaben' : 'Texte'}` }, a === 'sprache' ? 'Alle Aufgaben' : 'Alle Texte'))));
+      h('small', {}, `Als Nächstes: ${t.naechster.titel} · Stufe ${t.stufe}: ${t.stufeGemacht} von ${t.stufeTotal} gemacht`)), h('a.knopf.hell.klein', { href: `#/texte/${m.id}/${f}/${a}`, 'aria-label': `${TEXT[a]}: alle ${a === 'sprache' || a === 'schreiben' ? 'Aufgaben' : 'Texte'}` }, a === 'sprache' || a === 'schreiben' ? 'Alle Aufgaben' : 'Alle Texte'))));
   }
 
   function uebung(id, ordner, art, wie) {

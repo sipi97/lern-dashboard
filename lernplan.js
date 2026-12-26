@@ -12,12 +12,14 @@ export const minutenProTag = e => e.tage.length ? Math.round(e.stundenProWoche *
 const lerntagNr = (s, tage) => { const i = [...tage].sort().indexOf(wochentag(s)); return i < 0 ? null : Math.floor((nr(s) + 3) / 7) * tage.length + i; };
 export const lerntage = (von, bis, tage) => { let n = 0; for (let d = von; d <= bis; d = plus(d, 1)) if (tage.includes(wochentag(d))) n++; return n; };
 
-/** Drei Lerntage pro Woche haben eine Prüfungsaufgabe: Lesen, Hören, Use of English. Bei weniger als drei Lerntagen wechseln sich die Arten ab. */
+/** Drei Lerntage pro Woche haben eine Prüfungsaufgabe: Lesen, Hören, Use of English. Jede zweite Woche kommt an einem vierten Tag ein Text zum Schreiben dazu.
+ *  Bei weniger als vier Lerntagen wechseln sich die Arten ab. */
 export function textArt(tag, tage) {
   const n = lerntagNr(tag, tage), l = tage.length; if (n == null) return null;
-  if (l < 3) return ['lesen', 'hoeren', 'sprache'][n % 3];
+  if (l < 4) return ['lesen', 'hoeren', 'sprache', 'lesen', 'hoeren', 'sprache', 'schreiben'][n % 7];
   const i = n % l, a = Math.floor((l - 1) / 3), b = l - 1 - a, c = [...Array(l).keys()].reverse().find(x => x !== a && x !== b); // nicht am ersten Lerntag: Dort sind nach dem Wochenende am meisten Wiederholungen
-  return i === a ? 'lesen' : i === b ? 'hoeren' : i === c ? 'sprache' : null;
+  const d = [...Array(l).keys()].reverse().find(x => x !== a && x !== b && x !== c);
+  return i === a ? 'lesen' : i === b ? 'hoeren' : i === c ? 'sprache' : i === d && Math.floor(n / l) % 2 === 0 ? 'schreiben' : null;
 }
 
 /** Schwerpunktfach eines Tages oder null, wenn kein Lerntag ist. */
@@ -32,7 +34,7 @@ export function fokus(tag, faecher, e) {
   return rad.length ? rad[n % rad.length] : null;
 }
 
-/** faecher: [{key, gewicht, pruefung, faellig, neu, begonnen, karten, uebungen: [{art, faellig, neu}], texte: [{id, titel, art, fragen, letzter, gut}], dokumente: [], tests: [{id, titel, fragen, letzter}], aufgaben: [{faellig}]}] */
+/** faecher: [{key, gewicht, pruefung, faellig, neu, begonnen, karten, uebungen: [{art, faellig, neu}], texte: [{id, titel, art, fragen, minuten, letzter, gut}], dokumente: [], tests: [{id, titel, fragen, letzter}], aufgaben: [{faellig}]}] */
 export function heutePlan(tag, faecher, e, gemacht = 0) {
   const lerntag = e.tage.includes(wochentag(tag)), budget = lerntag ? minutenProTag(e) : 0, liste = [], haupt = fokus(tag, faecher, e);
   let rest = budget - gemacht;
@@ -45,11 +47,11 @@ export function heutePlan(tag, faecher, e, gemacht = 0) {
     const neu = lerntag && nimmNeu(f) ? f.neu : 0;
     if (f.faellig || neu) { dazu('karten', f, f.faellig * MIN.faellig + neu * MIN.neu, { faellig: f.faellig, neu }); if (neu) drin.add(f); }
   }
-  // Ein neuer Text kommt zuerst. Ein Text unter 80 % kommt nach drei Wochen nochmals.
+  // Ein neuer Text kommt zuerst. Ein Text unter 80 % kommt nach drei Wochen nochmals. Schreiben braucht viel Zeit und kommt auch an einem vollen Tag: Dafür fallen neue Sätze weg.
   const art = lerntag && textArt(tag, e.tage);
   if (art) for (const f of reihe) {
-    const t = (f.texte ?? []).filter(x => x.art === art && (!x.letzter || (!x.gut && diff(x.letzter, tag) >= 21))).sort((a, b) => (a.letzter ?? '').localeCompare(b.letzter ?? ''))[0], min = t && MIN.text + t.fragen * MIN.frage;
-    if (t && passt(min)) dazu('text', f, min, { text: t });
+    const t = (f.texte ?? []).filter(x => x.art === art && (!x.letzter || (!x.gut && diff(x.letzter, tag) >= 21))).sort((a, b) => (a.letzter ?? '').localeCompare(b.letzter ?? ''))[0], min = t && MIN.text + t.fragen * MIN.frage + (t.minuten ?? 0);
+    if (t && (art === 'schreiben' || passt(min))) dazu('text', f, min, { text: t });
   }
   for (const f of reihe) for (const u of f.uebungen ?? []) {
     const neu = lerntag && u.neu && passt(u.neu * MIN.satzNeu) ? u.neu : 0;
