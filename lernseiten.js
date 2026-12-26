@@ -38,7 +38,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   function lernen() {
     const mit = s => module().filter(m => m.status === s).flatMap(m => teile(m).map(f => ({ m, f, g: gewicht(m.id, f.ordner) }))).filter(x => hatStoff(x.m, x.f.ordner)).sort((a, b) => b.g - a.g);
     const a = mit('aktiv'), alt = mit('abgeschlossen'), zuerst = a.filter(x => x.g > 1), rest = a.filter(x => x.g <= 1);
-    return [h('h1', {}, 'Lernen'), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), zuerst.map(block), plan(), rest.length > 0 && h('div.zwei', {}, rest.map(block)),
+    return [h('h1', {}, 'Lernen'), h('div.reihe', {}, h('a.knopf.hell.klein', { href: '#/klassen' }, 'Wie gut kann ich was?')), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), zuerst.map(block), plan(), rest.length > 0 && h('div.zwei', {}, rest.map(block)),
       !a.length && h('p', {}, module().some(m => m.status === 'aktiv') ? 'Für deine aktiven Module gibt es noch keine Karteikarten.' : 'Setze zuerst ein Modul auf «Aktiv».'),
       auffrischung(),
       alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.map(block))),
@@ -47,10 +47,10 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   const imModul = (m, f) => [m.status !== 'geplant' && h('section.karte', {}, h('div.zwei', {}, h('div', {}, mitSaetzen(m, f) ? [h('h2', {}, 'Üben'), ueb.liste(m, f)] : [h('h2', {}, 'Karteikarten'), kartenStand(m, f)]), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f)))), auffrischung(m.id, f)];
 
   // ---------- Karteikarten ----------
-  function karten(id, ordner = '', art) {
+  function karten(id, ordner = '', art, kl) {
     const m = mod(id), satz = art === 'hwd' && L.freiwillige(id).find(s => s.id === ordner), frei = art === 'frei' || !!satz, f = satz ? { name: satz.titel } : m && teile(m).find(x => x.ordner === ordner);
     if (!f) return [h('h1', {}, 'Fach nicht gefunden')];
-    const u = satz ? { alle: satz.karten } : L.uebersicht(id, ordner), stapel = frei ? mische(L.freieRunde(u.alle, 20), Date.now() % 2147483648) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
+    const klasse = L.KLASSEN[kl] ? +kl : null, u = satz ? { alle: satz.karten } : L.uebersicht(id, ordner), stapel = klasse != null ? mische(L.klassenRunde(u.alle, klasse, 20), Date.now() % 2147483648) : frei ? mische(L.freieRunde(u.alle, 20), Date.now() % 2147483648) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
     const fertig = h('button.knopf.hell', { type: 'button', hidden: true, onclick: () => ende() }, 'Runde beenden');
     let karte, offen = false;
@@ -58,7 +58,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       karte = stapel[0]; offen = false;
       if (!karte) return ende();
       fertig.hidden = !gesehen.size;
-      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${karte.stufe ? ` · Stufe ${karte.stufe}` : ''}`;
+      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${karte.stufe ? ` · Stufe ${karte.stufe}` : ''}${L.klasse(karte.id) != null ? ` · ${L.KLASSEN[L.klasse(karte.id)]}` : ''}`;
       const auf = h('button.knopf', { type: 'button', onclick: aufdecken }, 'Antwort zeigen');
       fuelle(platz, h('div.vorne', {}, karte.vorne), auf); if (gesehen.size) auf.focus({ preventScroll: true });
     };
@@ -75,16 +75,41 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       zeigeKarte();
     };
     const ende = () => { karte = null; offen = false; fertig.hidden = true; platz.classList.remove('lauf'); stand.textContent = '';
-      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gewusst, ${zaehler[1]} unsicher, ${zaehler[0]} nicht gewusst.`),
-        h('p.leise', {}, total ? 'Gewusste Karten sind gespeichert und kommen später wieder, nicht gewusste morgen.' : 'Du kannst trotzdem frei üben.'),
-        h('div.reihe', {}, h('a.knopf', { href: '#/lernen' }, 'Zur Übersicht'), !total && h('a.knopf.hell', { href: `#/karten/${id}/${ordner}/frei` }, 'Frei üben'))); };
+      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : klasse != null ? 'In dieser Klasse ist nichts.' : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gewusst, ${zaehler[1]} unsicher, ${zaehler[0]} nicht gewusst.`),
+        h('p.leise', {}, klasse != null ? 'Gewusste Karten steigen eine Klasse, pro Tag höchstens einmal.' : total ? 'Gewusste Karten sind gespeichert und kommen später wieder, nicht gewusste morgen.' : 'Du kannst trotzdem frei üben.'),
+        h('div.reihe', {}, h('a.knopf', { href: klasse != null ? '#/klassen' : '#/lernen' }, 'Zur Übersicht'), !total && klasse == null && h('a.knopf.hell', { href: `#/karten/${id}/${ordner}/frei` }, 'Frei üben'))); };
     const taste = e => {
       if (!platz.isConnected) return document.removeEventListener('keydown', taste);
       if (document.querySelector('dialog') || e.ctrlKey || e.altKey || e.metaKey) return;
       if (e.key === ' ' && !offen) { e.preventDefault(); aufdecken(); } else if (offen && '123'.includes(e.key)) werten(+e.key - 1);
     };
     zeigeKarte(); setTimeout(() => document.addEventListener('keydown', taste));
-    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${frei ? ': frei üben' : ''}`), stand, platz, fertig, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
+    return [klasse != null ? h('a.zurueck', { href: '#/klassen' }, '‹ Wie gut kann ich was?') : h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${klasse != null ? `: ${L.KLASSEN[klasse]}` : frei ? ': frei üben' : ''}`), stand, platz, fertig, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
+  }
+
+  // ---------- Wie gut kann ich was? ----------
+  function klassen() {
+    const zeile = k => `${k.vorne ?? k.frage ?? k.satz} – ${k.hinten ?? k.loesungen?.[0] ?? k.deutsch}`;
+    const stapel = ([titel, alle, basis, was]) => {
+      const { klassen: kl, neu } = L.nachKlasse(alle), n = alle.length - neu.length, inhalt = h('div', {});
+      return [h('h3', {}, titel), h('p.leise', {}, `Abgefragt: ${n} von ${alle.length}`),
+        h('ul.themen', {}, [3, 2, 1, 0].map(i => h('li', {}, h('span', {}, L.KLASSEN[i]), h('meter', { min: '0', max: String(n), value: String(kl[i].length), 'aria-label': `${L.KLASSEN[i]}: ${kl[i].length} von ${n}` }), h('b', {}, String(kl[i].length))))),
+        h('div.reihe', {}, [0, 1, 2, 3].filter(i => kl[i].length).map(i => h('a.knopf.hell.klein', { href: `${basis}/${i}` }, `${L.KLASSEN[i]} üben`))),
+        h('details', { ontoggle: () => inhalt.childElementCount || fuelle(inhalt, [0, 1, 2, 3].filter(i => kl[i].length).map(i => [h('p', {}, h('b', {}, `${L.KLASSEN[i]} (${kl[i].length})`)), h('ul', {}, kl[i].map(k => h('li', {}, zeile(k))))])) }, h('summary', {}, `${was} anzeigen`), inhalt)];
+    };
+    const bloecke = [...module()].sort((a, b) => (b.status === 'aktiv') - (a.status === 'aktiv')).map(m => {
+      const st = [];
+      for (const f of teile(m)) { const vor = m.faecher.length ? `${f.name}: ` : '', k = L.karten(m.id, f.ordner);
+        if (k.length) st.push([`${vor}Karteikarten`, k, `#/karten/${m.id}/${f.ordner}/frei`, 'Karten']);
+        for (const a of Object.keys(ART)) { const u = L.uebung(m.id, f.ordner, a); if (u.length) st.push([vor + ART[a], u, `#/uebung/${m.id}/${f.ordner}/${a}/frei`, 'Sätze']); } }
+      for (const s of L.freiwillige(m.id)) if (s.karten?.length) st.push([`Auffrischung HWD: ${s.titel}`, s.karten, `#/karten/${m.id}/${s.id}/hwd`, 'Karten']);
+      const offen = st.filter(x => !x[1].some(k => L.klasse(k.id) != null));
+      return st.length > 0 && h('section.karte', {}, h('h2', {}, m.name), st.filter(x => !offen.includes(x)).map(stapel),
+        offen.length > 0 && [h('h3', {}, 'Noch nichts abgefragt'), h('ul.planliste', {}, offen.map(([titel, alle, basis, was]) => h('li', {}, h('a.eintrag', { href: basis }, h('span', {}, titel), h('small', {}, `${alle.length} ${was} · jetzt üben`)))))]);
+    }).filter(Boolean);
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, 'Wie gut kann ich was?'),
+      h('p.leise', {}, 'Jede Antwort verschiebt die Karte oder den Satz. Gewusst: eine Klasse hinauf, pro Tag höchstens einmal. Die erste Antwort gibt «Gut». Unsicher oder fast richtig: eine Klasse hinunter, höchstens bis «Genügend». Nicht gewusst: «Ungenügend». «Sehr gut» heisst also: mindestens zweimal in Folge gewusst.'),
+      bloecke.length ? bloecke : h('p', {}, 'Noch keine Karteikarten vorhanden.')];
   }
 
   // ---------- Lese- und Hörtexte ----------
@@ -204,5 +229,5 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       lesetext && t.art !== 'hoeren' && h('section.karte', {}, lesetext),
       t.art === 'hoeren' && h('section.karte', {}, h('p', {}, 'Lies zuerst die Fragen. Höre den Text dann zweimal, wie in der Prüfung.'), h('div.reihe', {}, h('button.knopf', { type: 'button', onclick: spielen }, 'Anhören'), h('button.knopf.hell', { type: 'button', onclick: still }, 'Stopp')), nachlesen), platz];
   }
-  return { lernen, karten, test, texte, imModul, uebung: ueb.uebung };
+  return { lernen, karten, klassen, test, texte, imModul, uebung: ueb.uebung };
 }

@@ -67,10 +67,10 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
       h('small', {}, `Als Nächstes: ${t.naechster.titel} · Stufe ${t.stufe}: ${t.stufeGemacht} von ${t.stufeTotal} gemacht`)), h('a.knopf.hell.klein', { href: `#/texte/${m.id}/${f}/${a}`, 'aria-label': `${TEXT[a]}: alle ${a === 'sprache' || a === 'schreiben' ? 'Aufgaben' : 'Texte'}` }, a === 'sprache' || a === 'schreiben' ? 'Alle Aufgaben' : 'Alle Texte'))));
   }
 
-  function uebung(id, ordner, art, wie) {
+  function uebung(id, ordner, art, wie, kl) {
     const m = mod(id), f = m && teile(m).find(x => x.ordner === ordner);
     if (!f || !ART[art]) return [h('h1', {}, 'Übung nicht gefunden')];
-    const frei = wie === 'frei', u = L.uebungStand(id, ordner, art), stapel = frei ? mische(L.freieRunde(u.alle, 10), Date.now() % 2147483648) : wie === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
+    const frei = wie === 'frei', klasse = L.KLASSEN[kl] ? +kl : null, u = L.uebungStand(id, ordner, art), stapel = klasse != null ? mische(L.klassenRunde(u.alle, klasse, 10), Date.now() % 2147483648) : frei ? mische(L.freieRunde(u.alle, 10), Date.now() % 2147483648) : wie === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
     const fertig = h('button.knopf.hell', { type: 'button', hidden: true, onclick: () => ende() }, 'Runde beenden');
     let k, aufraeumen = () => {};
@@ -85,13 +85,13 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     function zeige() {
       k = stapel[0]; if (!k) return ende();
       fertig.hidden = !gesehen.size;
-      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${k.stufe ? ` · Stufe ${k.stufe}` : ''}`;
+      stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}${k.stufe ? ` · Stufe ${k.stufe}` : ''}${L.klasse(k.id) != null ? ` · ${L.KLASSEN[L.klasse(k.id)]}` : ''}`;
       (art === 'sp' ? sprechen : schreiben)();
     }
     const ende = () => { aufraeumen(); aufraeumen = () => {}; fertig.hidden = true; platz.classList.remove('lauf'); stand.textContent = '';
-      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gut, ${zaehler[1]} fast, ${zaehler[0]} noch nicht.`),
-        h('p.leise', {}, total ? 'Gute Sätze sind gespeichert und kommen später wieder, schwierige morgen.' : 'Du kannst trotzdem frei üben.'),
-        h('div.reihe', {}, h('a.knopf', { href: '#/lernen' }, 'Zur Übersicht'), !total && h('a.knopf.hell', { href: `#/uebung/${id}/${ordner}/${art}/frei` }, 'Frei üben'))); };
+      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : klasse != null ? 'In dieser Klasse ist nichts.' : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gut, ${zaehler[1]} fast, ${zaehler[0]} noch nicht.`),
+        h('p.leise', {}, klasse != null ? 'Gute Sätze steigen eine Klasse, pro Tag höchstens einmal.' : total ? 'Gute Sätze sind gespeichert und kommen später wieder, schwierige morgen.' : 'Du kannst trotzdem frei üben.'),
+        h('div.reihe', {}, h('a.knopf', { href: klasse != null ? '#/klassen' : '#/lernen' }, 'Zur Übersicht'), !total && klasse == null && h('a.knopf.hell', { href: `#/uebung/${id}/${ordner}/${art}/frei` }, 'Frei üben'))); };
 
     // ---------- Schreiben ----------
     function schreiben() {
@@ -142,7 +142,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     }
 
     zeige();
-    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${ART[art]}${frei ? ': frei üben' : ''}`), stand, platz, fertig, art === 'sp' && h('p.leise', {}, 'Deine Aufnahme bleibt auf dem Gerät und wird nicht gespeichert.')];
+    return [klasse != null ? h('a.zurueck', { href: '#/klassen' }, '‹ Wie gut kann ich was?') : h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${ART[art]}${klasse != null ? `: ${L.KLASSEN[klasse]}` : frei ? ': frei üben' : ''}`), stand, platz, fertig, art === 'sp' && h('p.leise', {}, 'Deine Aufnahme bleibt auf dem Gerät und wird nicht gespeichert.')];
   }
   return { liste, uebung };
 }

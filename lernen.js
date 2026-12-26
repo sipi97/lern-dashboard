@@ -34,10 +34,20 @@ function anwenden(s, o) {
   if (o.art === 'gelesen') { s.gelesen ??= {}; if (!(s.gelesen[o.pfad]?.zeit >= o.zeit)) s.gelesen[o.pfad] = { tag: o.tag, zeit: o.zeit }; return; }
   const k = s.karten[o.id];
   if (k && k.zuletzt >= o.zeit) return;
-  if (o.frei && o.wert === 2 && k?.stufe > 0 && k.faellig > o.tag) return; // Frei geübt vor dem Termin: Gewusst bleibt gewusst, der Termin auch.
+  if (k?.kz >= o.zeit) return;
+  // Klasse: Gewusst eine hinauf (pro Tag höchstens einmal, die erste Antwort gibt «Gut»), Unsicher eine hinunter bis «Genügend», Nicht gewusst «Ungenügend».
+  const vor = note(k), nach = o.wert === 0 ? 0 : o.wert === 1 ? (vor == null ? 1 : vor > 1 ? vor - 1 : vor) : vor == null ? 2 : k.auf === o.tag ? vor : Math.min(3, vor + 1), auf = o.wert === 2 && nach > (vor ?? -1) ? o.tag : k?.auf;
+  if (o.frei && o.wert === 2 && k?.stufe > 0 && k.faellig > o.tag) { s.karten[o.id] = { ...k, note: nach, auf, kz: o.zeit }; return; } // Frei geübt vor dem Termin: Der Termin bleibt, nur die Klasse kann steigen.
   const tage = abstand(o.id), alt = k?.stufe ?? 0, stufe = o.wert === 2 ? Math.min(alt + 1, tage.length - 1) : o.wert === 1 ? Math.max(0, alt - 1) : 0;
-  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, tage[stufe]), zuletzt: o.zeit, erst: k?.erst ?? (o.frei ? 'frei' : o.tag), n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0) };
+  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, tage[stufe]), zuletzt: o.zeit, erst: k?.erst ?? (o.frei ? 'frei' : o.tag), n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0), note: nach, auf };
 }
+/** Wie gut etwas sitzt: 0 bis 3 wie KLASSEN, null = noch nie abgefragt. Stände von früher ohne Klasse werden aus dem Abstand geschätzt. */
+export const KLASSEN = ['Ungenügend', 'Genügend', 'Gut', 'Sehr gut'];
+const note = k => !k ? null : k.note ?? (k.stufe >= 2 ? 3 : k.stufe === 1 ? 2 : k.falsch ? 0 : 1);
+export const klasse = id => note(S.karten[id]);
+export function nachKlasse(alle) { const klassen = [[], [], [], []], neu = []; for (const k of alle) { const n = klasse(k.id); (n == null ? neu : klassen[n]).push(k); } return { klassen, neu }; }
+/** Runde nur aus einer Klasse: zuerst, was am längsten nicht mehr dran war. */
+export function klassenRunde(alle, kl, n) { const zeit = k => Math.max(S.karten[k.id].zuletzt, S.karten[k.id].kz ?? 0); return alle.filter(k => klasse(k.id) === kl).sort((a, b) => zeit(a) - zeit(b)).slice(0, n); }
 function merken(o) { warten.push(o); merkeWarten(); anwenden(S, o); return senden(); }
 export function senden() {
   return laeuft ??= (async () => {

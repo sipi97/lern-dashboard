@@ -412,7 +412,7 @@ function mehr() {
 }
 
 // ---------- Rahmen ----------
-const SEITEN = { '': start, module, modul, lernen: lernUI.lernen, karten: lernUI.karten, test: lernUI.test, texte: lernUI.texte, uebung: lernUI.uebung, fortschritt: planUI.fortschritt, wechsel: planUI.wechsel, planung, suche, neu, mehr };
+const SEITEN = { '': start, module, modul, lernen: lernUI.lernen, karten: lernUI.karten, test: lernUI.test, texte: lernUI.texte, klassen: lernUI.klassen, uebung: lernUI.uebung, fortschritt: planUI.fortschritt, wechsel: planUI.wechsel, planung, suche, neu, mehr };
 const NAV = [['', 'Start', 'M3 11l9-8 9 8v10h-6v-6H9v6H3z'], ['lernen', 'Lernen', 'M4 6h12v14H4zM6 8v10h8V8zM8 2h12v14h-2V4H8z'], ['module', 'Module', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'], ['planung', 'Planung', 'M7 2h2v2h6V2h2v2h4v17H3V4h4zM5 9v10h14V9zm3 5l1.4-1.4 1.6 1.6 3.6-3.6L16 12l-5 5z'], ['neu', 'Hochladen', 'M12 3l6 6-1.4 1.4L13 6.8V16h-2V6.8L7.4 10.4 6 9zM4 18h16v2H4z'],
   ['suche', 'Suche', 'M10 3a7 7 0 1 0 4.2 12.6l5.1 5.1 1.4-1.4-5.1-5.1A7 7 0 0 0 10 3zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10z'], ['mehr', 'Mehr', 'M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z']];
 function symbol(d) { const N = 'http://www.w3.org/2000/svg', s = document.createElementNS(N, 'svg'), p = document.createElementNS(N, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; }
@@ -422,7 +422,7 @@ function zeigen() {
   gezeigtAm = plan.heute();
   const [, seite = '', ...arg] = decodeURIComponent(location.hash.replace(/^#/, '')).split('/');
   document.querySelectorAll('dialog').forEach(d => d.close());
-  const aktiv = { modul: 'module', karten: 'lernen', test: 'lernen', texte: 'lernen', uebung: 'lernen', wechsel: 'module', fortschritt: 'lernen' }[seite] ?? seite;
+  const aktiv = { modul: 'module', karten: 'lernen', test: 'lernen', texte: 'lernen', klassen: 'lernen', uebung: 'lernen', wechsel: 'module', fortschritt: 'lernen' }[seite] ?? seite;
   app.replaceChildren(h('nav.haupt', { 'aria-label': 'Hauptmenü' }, h('span.marke', {}, 'Lern-Dashboard'), NAV.map(([k, t, d]) => h('a' + (k === 'neu' ? '.nurpc' : ''), { href: `#/${k}`, 'aria-current': k === aktiv ? 'page' : null }, symbol(d), h('span', {}, t)))),
     h('main', {}, (SEITEN[seite] ?? start)(...arg)));
   scrollTo(0, 0);
