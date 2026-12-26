@@ -4,8 +4,10 @@ import { heute } from './planung.js';
 
 const ORDNER = '_Dashboard/lernen', STAND = '_Dashboard/lernstand.json', LEER = { version: 1, karten: {}, tests: [] }, WARTE = 'lern-warteschlange';
 export const ABSTAND = [1, 3, 7, 14, 30, 60, 120]; // Tage bis zur nächsten Wiederholung je Stufe
+const SATZ_ABSTAND = [1, 7, 21, 60, 120]; // Sätze kommen seltener wieder, dafür kommen mehr neue.
+const abstand = id => id.includes(':') ? SATZ_ABSTAND : ABSTAND;
 export const NEU_PRO_TAG = 10; // pro Fach
-export const SAETZE_PRO_TAG = 5; // neue Sätze pro Tag und Übungsart
+export const SAETZE_PRO_TAG = 2; // neue Sätze pro Tag und Übungsart
 export const defekt = [];
 let saetze = [], S = structuredClone(LEER), warten = [], laeuft = null;
 
@@ -31,8 +33,8 @@ function anwenden(s, o) {
   if (o.art === 'gelesen') { s.gelesen ??= {}; if (!(s.gelesen[o.pfad]?.zeit >= o.zeit)) s.gelesen[o.pfad] = { tag: o.tag, zeit: o.zeit }; return; }
   const k = s.karten[o.id];
   if (k && k.zuletzt >= o.zeit) return;
-  const alt = k?.stufe ?? 0, stufe = o.wert === 2 ? Math.min(alt + 1, ABSTAND.length - 1) : o.wert === 1 ? Math.max(0, alt - 1) : 0;
-  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, ABSTAND[stufe]), zuletzt: o.zeit, erst: k?.erst ?? o.tag, n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0) };
+  const tage = abstand(o.id), alt = k?.stufe ?? 0, stufe = o.wert === 2 ? Math.min(alt + 1, tage.length - 1) : o.wert === 1 ? Math.max(0, alt - 1) : 0;
+  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, tage[stufe]), zuletzt: o.zeit, erst: k?.erst ?? o.tag, n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0) };
 }
 function merken(o) { warten.push(o); merkeWarten(); anwenden(S, o); return senden(); }
 export function senden() {
@@ -69,11 +71,12 @@ export const resultate = id => S.tests.filter(t => t.test === id).sort((a, b) =>
 export function uebung(m, f, art) {
   const l = saetze.filter(passt(m, f)), s = l.flatMap(x => x.saetze ?? []), basis = x => ({ id: `${x.id}:${art}`, quelle: x.quelle });
   if (art === 'en') return s.map(x => ({ ...basis(x), frage: x.de, loesungen: [x.en, ...(x.auchEn ?? [])], regel: x.regel }));
-  // Um die Hälfte versetzt, damit nicht am gleichen Tag die eben gesehene Lösung abgefragt wird.
-  if (art === 'de') { const n = Math.floor(s.length / 2); return [...s.slice(n), ...s.slice(0, n)].map(x => ({ ...basis(x), frage: x.en, loesungen: [x.de, ...(x.auchDe ?? [])] })); }
-  const fragen = l.flatMap(x => x.sprechfragen ?? []).map(x => ({ ...basis(x), satz: x.en, deutsch: x.de, beispiel: x.beispiel })), aus = [];
-  s.forEach((x, i) => { aus.push({ ...basis(x), satz: x.en, deutsch: x.de }); if (i % 4 === 3 && fragen.length) aus.push(fragen.shift()); });
-  return [...aus, ...fragen];
+  // In jedem Satzpaket um die Hälfte versetzt, damit nicht am gleichen Tag die eben gesehene Lösung abgefragt wird.
+  if (art === 'de') { const versetzt = l.flatMap(({ saetze: p = [] }) => { const n = Math.floor(p.length / 2); return [...p.slice(n), ...p.slice(0, n)]; }); return versetzt.map(x => ({ ...basis(x), frage: x.en, loesungen: [x.de, ...(x.auchDe ?? [])] })); }
+  return l.flatMap(({ saetze: p = [], sprechfragen: q = [] }) => { // Die Fragen gleichmässig unter die Sätze mischen.
+    const fragen = q.map(x => ({ ...basis(x), satz: x.en, deutsch: x.de, beispiel: x.beispiel })), schritt = Math.max(1, Math.floor(p.length / (q.length || 1)));
+    return [...p.flatMap((x, i) => [{ ...basis(x), satz: x.en, deutsch: x.de }, ...((i + 1) % schritt ? [] : fragen.splice(0, 1))]), ...fragen];
+  });
 }
 export const uebersicht = (m, f) => stapelStand(karten(m, f), NEU_PRO_TAG);
 export const uebungStand = (m, f, art) => stapelStand(uebung(m, f, art), SAETZE_PRO_TAG);
@@ -82,7 +85,7 @@ function stapelStand(alle, neuProTag) {
   const faellig = alle.filter(k => z(k) && z(k).faellig <= h).sort((a, b) => z(a).faellig.localeCompare(z(b).faellig));
   const platz = Math.max(0, neuProTag - alle.filter(k => z(k)?.erst === h).length), neu = alle.filter(k => !z(k));
   const naechste = alle.map(k => z(k)?.faellig).filter(d => d > h).sort()[0];
-  return { alle, faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => z(k)?.stufe >= 3).length, naechste };
+  return { alle, faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => abstand(k.id)[z(k)?.stufe] >= 14).length, naechste };
 }
 
 const glatt = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/ß/g, 'ss').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim().replace(/[.!]$/, '');
