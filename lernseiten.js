@@ -19,10 +19,10 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   function kartenStand(m, f) {
     const u = L.uebersicht(m.id, f), n = u.faellig.length + u.neu.length;
     if (!u.alle.length) return h('p.leise', {}, 'Noch keine Karteikarten.');
-    if (m.status !== 'aktiv') return [h('p.leise', {}, `${u.sicher} von ${u.alle.length} sitzen`), h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
+    if (m.status !== 'aktiv') return [h('p.leise', {}, `${u.gewusst} von ${u.alle.length} gewusst, ${u.sicher} sitzen`), h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
     return [h('p', {}, n ? h('b', {}, `Heute ${n} ${n === 1 ? 'Karte' : 'Karten'}`) : h('b', {}, 'Für heute fertig'),
       n ? ` (${u.faellig.length} Wiederholung, ${u.neu.length} neu)` : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : ''),
-    h('p.leise', {}, `${u.sicher} von ${u.alle.length} sitzen`, u.nochNeu > 0 && `, ${u.nochNeu} noch nie gelernt`),
+    h('p.leise', {}, `${u.gewusst} von ${u.alle.length} gewusst, ${u.sicher} sitzen`, u.nochNeu > 0 && `, ${u.nochNeu} noch nie gelernt`),
     h('div.reihe', {}, n > 0 && h('a.knopf', { href: `#/karten/${m.id}/${f}` }, 'Karten lernen'), h('a.knopf.hell', { href: `#/karten/${m.id}/${f}/frei` }, 'Frei üben'))];
   }
   const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
@@ -30,7 +30,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   const block = ({ m, f }) => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), mitSaetzen(m, f.ordner) ? ueb.liste(m, f.ordner) : [h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner)], h('h3', {}, 'Probetests'), testListe(m, f.ordner));
   const hatStoff = (m, f) => mitSaetzen(m, f) || L.karten(m.id, f).length > 0 || L.tests(m.id, f).length > 0;
   /** Auffrischung aus dem HWD: zugeklappt, freiwillig, ausserhalb des Lernplans. */
-  const hwdSatz = s => h('section.karte', {}, h('h2', {}, s.titel), h('p.leise', {}, `${s.karten?.length ?? 0} Karteikarten`),
+  const hwdSatz = s => h('section.karte', {}, h('h2', {}, s.titel), h('p.leise', {}, s.karten?.length ? `${L.gewusst(s.karten)} von ${s.karten.length} Karten gewusst` : 'Keine Karteikarten'),
     s.karten?.length > 0 && h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${s.modul}/${s.id}/hwd` }, 'Karten üben')), s.tests?.length > 0 && h('ul.planliste', {}, s.tests.map(testZeile)));
   const auffrischung = (m, f) => { const l = L.freiwillige(m, f); return l.length > 0 && h('details', {}, h('summary', {}, `Auffrischung HWD, freiwillig (${l.length} ${l.length === 1 ? 'Thema' : 'Themen'})`),
     h('p.leise', {}, 'Starte, wann du willst. Zählt nicht für Lernplan und Fortschritt.'), h('div.zwei', {}, l.map(hwdSatz))); };
@@ -50,12 +50,14 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   function karten(id, ordner = '', art) {
     const m = mod(id), satz = art === 'hwd' && L.freiwillige(id).find(s => s.id === ordner), frei = art === 'frei' || !!satz, f = satz ? { name: satz.titel } : m && teile(m).find(x => x.ordner === ordner);
     if (!f) return [h('h1', {}, 'Fach nicht gefunden')];
-    const u = satz ? { alle: satz.karten } : L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
+    const u = satz ? { alle: satz.karten } : L.uebersicht(id, ordner), stapel = frei ? mische(L.freieRunde(u.alle, 20), Date.now() % 2147483648) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
+    const fertig = h('button.knopf.hell', { type: 'button', hidden: true, onclick: () => ende() }, 'Runde beenden');
     let karte, offen = false;
     const zeigeKarte = () => {
       karte = stapel[0]; offen = false;
       if (!karte) return ende();
+      fertig.hidden = !gesehen.size;
       stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}`;
       const auf = h('button.knopf', { type: 'button', onclick: aufdecken }, 'Antwort zeigen');
       fuelle(platz, h('div.vorne', {}, karte.vorne), auf); if (gesehen.size) auf.focus({ preventScroll: true });
@@ -68,13 +70,13 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
     };
     const werten = w => {
       if (!offen) return; stapel.shift();
-      if (!gesehen.has(karte.id)) { gesehen.add(karte.id); zaehler[w]++; if (!frei) gespeichert(L.antwort(karte.id, w)); }
+      if (!gesehen.has(karte.id)) { gesehen.add(karte.id); zaehler[w]++; gespeichert(L.antwort(karte.id, w, frei)); }
       if (w === 0) stapel.splice(Math.min(4, stapel.length), 0, karte); // kommt in dieser Runde nochmals
       zeigeKarte();
     };
-    const ende = () => { platz.classList.remove('lauf'); stand.textContent = '';
-      fuelle(platz, h('h2', {}, total ? 'Geschafft!' : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gewusst, ${zaehler[1]} unsicher, ${zaehler[0]} nicht gewusst.`),
-        h('p.leise', {}, frei ? 'Freies Üben ändert deine Wiederholungen nicht.' : total ? 'Nicht gewusste Karten kommen morgen wieder, gewusste später.' : 'Du kannst trotzdem frei üben.'),
+    const ende = () => { karte = null; offen = false; fertig.hidden = true; platz.classList.remove('lauf'); stand.textContent = '';
+      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gewusst, ${zaehler[1]} unsicher, ${zaehler[0]} nicht gewusst.`),
+        h('p.leise', {}, total ? 'Gewusste Karten sind gespeichert und kommen später wieder, nicht gewusste morgen.' : 'Du kannst trotzdem frei üben.'),
         h('div.reihe', {}, h('a.knopf', { href: '#/lernen' }, 'Zur Übersicht'), !total && h('a.knopf.hell', { href: `#/karten/${id}/${ordner}/frei` }, 'Frei üben'))); };
     const taste = e => {
       if (!platz.isConnected) return document.removeEventListener('keydown', taste);
@@ -82,7 +84,7 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
       if (e.key === ' ' && !offen) { e.preventDefault(); aufdecken(); } else if (offen && '123'.includes(e.key)) werten(+e.key - 1);
     };
     zeigeKarte(); setTimeout(() => document.addEventListener('keydown', taste));
-    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${frei ? ': frei üben' : ''}`), stand, platz, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${f.name}${frei ? ': frei üben' : ''}`), stand, platz, fertig, h('p.leise.nurpc', {}, 'Tasten: Leertaste zeigt die Antwort, 1 bis 3 bewertet.')];
   }
 
   // ---------- Probetest ----------

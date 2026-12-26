@@ -14,7 +14,7 @@ main{max-width:1040px;margin:0 auto;padding:1.5rem}
 .zwei{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:1rem;align-items:start}.zwei>.karte{margin:0}.zwei{margin-bottom:1rem}
 .platz{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:180px;border-style:dashed;border-width:2px;background:none;text-decoration:none;align-self:stretch}.platz span{color:var(--leise);font-size:.88rem}
 .reihe{display:flex;flex-wrap:wrap;gap:.6rem;margin:.9rem 0}
-.knopf{font:inherit;font-weight:600;border:1px solid transparent;background:var(--blau);color:#fff;border-radius:9px;padding:.6rem 1rem;min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}.knopf.hell{background:var(--hell);color:var(--akzent)}.knopf:disabled{opacity:.6;cursor:default}
+.knopf{font:inherit;font-weight:600;border:1px solid transparent;background:var(--blau);color:#fff;border-radius:9px;padding:.6rem 1rem;min-height:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}.knopf.hell{background:var(--hell);color:var(--akzent)}.knopf[hidden]{display:none}.knopf:disabled{opacity:.6;cursor:default}
 @media(prefers-color-scheme:dark){.knopf:not(.hell){background:#2f629e}}
 .strahl{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.6rem}
 .strahl li{border-top:4px solid var(--linie);padding-top:.5rem;display:flex;flex-direction:column;gap:.4rem;min-width:0}.strahl .jetzt{border-color:var(--akzent)}.strahl .vorbei{border-color:var(--gut)}.zeit{font-size:.82rem;color:var(--leise)}

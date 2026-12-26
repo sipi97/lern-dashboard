@@ -43,7 +43,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
   function liste(m, f) {
     const zeile = (nr, titel, u, href) => { const n = u.faellig.length + u.neu.length, da = m.status === 'aktiv' && n > 0;
       return h('li', {}, h('a.eintrag', { href: href + (da ? '' : '/frei') }, h('span', {}, `${nr}. ${titel}`),
-        h('small', {}, da ? h('b', {}, `Heute ${[u.faellig.length && `${u.faellig.length} Wiederholung`, u.neu.length && `${u.neu.length} neu`].filter(Boolean).join(', ')}`) : 'Für heute fertig', da ? '' : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : '', ` · ${u.sicher} von ${u.alle.length} sitzen`)),
+        h('small', {}, da ? h('b', {}, `Heute ${[u.faellig.length && `${u.faellig.length} Wiederholung`, u.neu.length && `${u.neu.length} neu`].filter(Boolean).join(', ')}`) : 'Für heute fertig', da ? '' : u.naechste ? `, nächste Wiederholung ${wann(u.naechste)}` : '', ` · ${u.gewusst} von ${u.alle.length} gewusst`)),
       da && h('a.knopf.hell.klein', { href: href + '/frei', 'aria-label': `${titel}: frei üben` }, 'Frei üben')); };
     const k = L.uebersicht(m.id, f), arten = [k.alle.length && ['Karteikarten', k, `#/karten/${m.id}/${f}`], ...Object.keys(ART).map(a => { const u = L.uebungStand(m.id, f, a); return u.alle.length && [ART[a], u, `#/uebung/${m.id}/${f}/${a}`]; })].filter(Boolean);
     return h('ul.planliste', {}, arten.map((x, i) => zeile(i + 1, ...x)));
@@ -52,25 +52,27 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
   function uebung(id, ordner, art, wie) {
     const m = mod(id), f = m && teile(m).find(x => x.ordner === ordner);
     if (!f || !ART[art]) return [h('h1', {}, 'Übung nicht gefunden')];
-    const frei = wie === 'frei', u = L.uebungStand(id, ordner, art), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 10) : wie === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
+    const frei = wie === 'frei', u = L.uebungStand(id, ordner, art), stapel = frei ? mische(L.freieRunde(u.alle, 10), Date.now() % 2147483648) : wie === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
+    const fertig = h('button.knopf.hell', { type: 'button', hidden: true, onclick: () => ende() }, 'Runde beenden');
     let k, aufraeumen = () => {};
 
     const werten = w => {
       aufraeumen(); aufraeumen = () => {}; stapel.shift();
-      if (!gesehen.has(k.id)) { gesehen.add(k.id); zaehler[w]++; if (!frei) gespeichert(L.antwort(k.id, w)); }
+      if (!gesehen.has(k.id)) { gesehen.add(k.id); zaehler[w]++; gespeichert(L.antwort(k.id, w, frei)); }
       if (w === 0) stapel.splice(Math.min(3, stapel.length), 0, k); // kommt in dieser Runde nochmals
       zeige();
     };
     const drei = namen => h('div.drei', {}, namen.map((t, i) => h('button.knopf.hell' + ['.rot', '', '.gruen'][i], { type: 'button', onclick: () => werten(i) }, t)));
     function zeige() {
       k = stapel[0]; if (!k) return ende();
+      fertig.hidden = !gesehen.size;
       stand.textContent = `${gesehen.size} von ${total} gemacht${stapel.length > total - gesehen.size ? `, ${stapel.length - (total - gesehen.size)} zum Wiederholen` : ''}`;
       (art === 'sp' ? sprechen : schreiben)();
     }
-    const ende = () => { platz.classList.remove('lauf'); stand.textContent = '';
-      fuelle(platz, h('h2', {}, total ? 'Geschafft!' : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gut, ${zaehler[1]} fast, ${zaehler[0]} noch nicht.`),
-        h('p.leise', {}, frei ? 'Freies Üben ändert deine Wiederholungen nicht.' : total ? 'Schwierige Sätze kommen morgen wieder, gute später.' : 'Du kannst trotzdem frei üben.'),
+    const ende = () => { aufraeumen(); aufraeumen = () => {}; fertig.hidden = true; platz.classList.remove('lauf'); stand.textContent = '';
+      fuelle(platz, h('h2', {}, total ? (gesehen.size < total ? 'Runde beendet' : 'Geschafft!') : 'Für heute ist nichts fällig.'), total > 0 && h('p', {}, `${zaehler[2]} gut, ${zaehler[1]} fast, ${zaehler[0]} noch nicht.`),
+        h('p.leise', {}, total ? 'Gute Sätze sind gespeichert und kommen später wieder, schwierige morgen.' : 'Du kannst trotzdem frei üben.'),
         h('div.reihe', {}, h('a.knopf', { href: '#/lernen' }, 'Zur Übersicht'), !total && h('a.knopf.hell', { href: `#/uebung/${id}/${ordner}/${art}/frei` }, 'Frei üben'))); };
 
     // ---------- Schreiben ----------
@@ -122,7 +124,7 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     }
 
     zeige();
-    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${ART[art]}${frei ? ': frei üben' : ''}`), stand, platz, art === 'sp' && h('p.leise', {}, 'Deine Aufnahme bleibt auf dem Gerät und wird nicht gespeichert.')];
+    return [h('a.zurueck', { href: '#/lernen' }, '‹ Lernen'), h('h1', {}, `${ART[art]}${frei ? ': frei üben' : ''}`), stand, platz, fertig, art === 'sp' && h('p.leise', {}, 'Deine Aufnahme bleibt auf dem Gerät und wird nicht gespeichert.')];
   }
   return { liste, uebung };
 }

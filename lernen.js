@@ -15,6 +15,7 @@ const plusTage = (s, n) => new Date(Date.parse(s + 'T00:00Z') + n * 864e5).toISO
 const merkeWarten = () => { try { localStorage.setItem(WARTE, JSON.stringify(warten)); } catch { /* privater Modus */ } };
 
 export async function laden() {
+  await laeuft?.catch(() => {}); // Zuerst fertig speichern, sonst käme ein alter Stand zurück.
   try { warten = JSON.parse(localStorage.getItem(WARTE)) ?? []; } catch { warten = []; }
   const [dateien, stand] = await Promise.all([g.alleDateien(ORDNER), g.jsonLesen(STAND).then(x => x.daten, e => { if (e.status === 404) return structuredClone(LEER); throw e; })]);
   defekt.length = 0;
@@ -33,8 +34,9 @@ function anwenden(s, o) {
   if (o.art === 'gelesen') { s.gelesen ??= {}; if (!(s.gelesen[o.pfad]?.zeit >= o.zeit)) s.gelesen[o.pfad] = { tag: o.tag, zeit: o.zeit }; return; }
   const k = s.karten[o.id];
   if (k && k.zuletzt >= o.zeit) return;
+  if (o.frei && o.wert === 2 && k?.stufe > 0 && k.faellig > o.tag) return; // Frei geübt vor dem Termin: Gewusst bleibt gewusst, der Termin auch.
   const tage = abstand(o.id), alt = k?.stufe ?? 0, stufe = o.wert === 2 ? Math.min(alt + 1, tage.length - 1) : o.wert === 1 ? Math.max(0, alt - 1) : 0;
-  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, tage[stufe]), zuletzt: o.zeit, erst: k?.erst ?? o.tag, n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0) };
+  s.karten[o.id] = { stufe, faellig: plusTage(o.tag, tage[stufe]), zuletzt: o.zeit, erst: k?.erst ?? (o.frei ? 'frei' : o.tag), n: (k?.n ?? 0) + 1, falsch: (k?.falsch ?? 0) + (o.wert === 0 ? 1 : 0) };
 }
 function merken(o) { warten.push(o); merkeWarten(); anwenden(S, o); return senden(); }
 export function senden() {
@@ -47,13 +49,14 @@ export function senden() {
     } finally { laeuft = null; }
   })();
 }
-export const antwort = (id, wert) => merken({ art: 'karte', id, wert, zeit: Date.now(), tag: heute() });
+export const antwort = (id, wert, frei) => merken({ art: 'karte', id, wert, zeit: Date.now(), tag: heute(), ...(frei && { frei: true }) });
 export const gelesen = pfad => S.gelesen?.[pfad]?.tag ?? null;
 export const gelesenSetzen = (pfad, ja) => merken({ art: 'gelesen', pfad, tag: ja ? heute() : null, zeit: Date.now() });
 export const faelligAm = id => S.karten[id]?.faellig;
 /** Was heute schon gelernt wurde, für die Restzeit im Lernplan. */
 export function heuteGemacht() {
-  const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), alle = Object.entries(S.karten).filter(([, x]) => tag(x.zuletzt) === h), k = alle.filter(([id]) => !id.includes(':')).map(x => x[1]), s = alle.filter(([id]) => id.includes(':')).map(x => x[1]);
+  const hwd = new Set(freiwillige().flatMap(s => (s.karten ?? []).map(k => k.id)));
+  const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), alle = Object.entries(S.karten).filter(([id, x]) => !hwd.has(id) && tag(x.zuletzt) === h), k = alle.filter(([id]) => !id.includes(':')).map(x => x[1]), s = alle.filter(([id]) => id.includes(':')).map(x => x[1]);
   return { satzNeu: s.filter(x => x.erst === h).length, satzWiederholt: s.filter(x => x.erst !== h).length, neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
 }
 export const testSpeichern = erg => merken({ art: 'test', erg });
@@ -78,6 +81,12 @@ export function uebung(m, f, art) {
     return [...p.flatMap((x, i) => [{ ...basis(x), satz: x.en, deutsch: x.de }, ...((i + 1) % schritt ? [] : fragen.splice(0, 1))]), ...fragen];
   });
 }
+export const gewusst = alle => alle.filter(k => S.karten[k.id]?.stufe > 0).length;
+/** Runde zum freien Üben: zuerst was noch nicht sitzt oder fällig ist, dann Neues der Reihe nach, zuletzt schon Gewusstes. */
+export function freieRunde(alle, n) {
+  const h = heute(), z = k => S.karten[k.id], offen = k => z(k) && (!z(k).stufe || z(k).faellig <= h);
+  return [...alle.filter(offen), ...alle.filter(k => !z(k)), ...alle.filter(k => z(k) && !offen(k)).sort((a, b) => z(a).zuletzt - z(b).zuletzt)].slice(0, n);
+}
 export const uebersicht = (m, f) => stapelStand(karten(m, f), NEU_PRO_TAG);
 export const uebungStand = (m, f, art) => stapelStand(uebung(m, f, art), SAETZE_PRO_TAG);
 function stapelStand(alle, neuProTag) {
@@ -85,7 +94,7 @@ function stapelStand(alle, neuProTag) {
   const faellig = alle.filter(k => z(k) && z(k).faellig <= h).sort((a, b) => z(a).faellig.localeCompare(z(b).faellig));
   const platz = Math.max(0, neuProTag - alle.filter(k => z(k)?.erst === h).length), neu = alle.filter(k => !z(k));
   const naechste = alle.map(k => z(k)?.faellig).filter(d => d > h).sort()[0];
-  return { alle, faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => abstand(k.id)[z(k)?.stufe] >= 14).length, naechste };
+  return { alle, gewusst: gewusst(alle), faellig, neu: neu.slice(0, platz), nochNeu: neu.length, sicher: alle.filter(k => abstand(k.id)[z(k)?.stufe] >= 14).length, naechste };
 }
 
 const glatt = s => String(s ?? '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/ß/g, 'ss').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim().replace(/[.!]$/, '');
