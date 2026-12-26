@@ -16,6 +16,8 @@ export const lerntage = (von, bis, tage) => { let n = 0; for (let d = von; d <= 
 export function fokus(tag, faecher, e) {
   const n = lerntagNr(tag, e.tage); if (n == null) return null;
   let l = faecher.filter(f => f.gewicht > 0);
+  const mitStoff = l.filter(f => f.karten || f.dokumente.length || f.aufgaben.length); // Ein Fach ohne Stoff bekommt keinen Schwerpunkttag.
+  if (mitStoff.length) l = mitStoff;
   const bald = l.filter(f => f.pruefung && diff(tag, f.pruefung) >= 0 && diff(tag, f.pruefung) <= 14);
   if (bald.length) l = bald;
   const rad = l.flatMap(f => Array(f.gewicht).fill(f));
@@ -47,6 +49,7 @@ export function heutePlan(tag, faecher, e, gemacht = 0) {
     if (f.dokumente.length && passt(MIN.dokument)) dazu('dokument', f, MIN.dokument, { dokument: f.dokumente[0] });
     for (const a of f.aufgaben) if (!drin.has(a) && a.faellig && diff(tag, a.faellig) <= 14 && passt(MIN.aufgabe)) { dazu('aufgabe', f, MIN.aufgabe, { aufgabe: a }); drin.add(a); }
   }
+  liste.sort((a, b) => b.f.gewicht - a.f.gewicht); // Das Fach mit Priorität steht zuoberst.
   return { lerntag, budget, gemacht: Math.round(gemacht), haupt, liste };
 }
 

@@ -287,7 +287,7 @@ function modul(id, nr = 0) {
     h('div.reihe', {}, m.status === 'aktiv' && h('a.knopf', { href: `#/neu/${m.id}/${fs.indexOf(f)}` }, 'Hochladen'),
       h('button.knopf.hell', { type: 'button', onclick: () => bearbeiten(m) }, 'Bearbeiten'),
       h('button.knopf.hell', { type: 'button', onclick: () => { platz.replaceChildren(h('p.laden', {}, 'Wird geladen …')); laden(true); } }, 'Aktualisieren')),
-    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), m.status !== 'geplant' && lernUI.imModul(m, ordner ?? ''), planKarte, platz];
+    fs.length > 1 && h('nav.reiter', { 'aria-label': 'Fächer' }, fs.map((x, i) => h('a', { href: `#/modul/${id}/${i}`, 'aria-current': x === f ? 'page' : null }, x.name))), lernUI.imModul(m, ordner ?? ''), planKarte, platz];
 }
 
 function bearbeiten(m) {

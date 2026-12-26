@@ -9,6 +9,7 @@ export const LERNSTOFF = ['Unterlagen', 'Buchseiten', 'Zusammenfassungen'];
 let E = structuredClone(P.VORGABE);
 export async function laden() { E = { ...structuredClone(P.VORGABE), ...await g.jsonLesen(DATEI).then(x => x.daten, e => { if (e.status === 404) return {}; throw e; }) }; }
 export const stand = () => JSON.stringify(E);
+export const gewicht = (modul, fach) => E.gewicht[`${modul}|${fach}`] ?? 1;
 
 export default function (o) {
   const { h, module, mod, dateien, meldung, versuch, oeffnen, auffrischen, zeitraum, zeitText, iso, datum, kurz, fenster, setModule, blockZeit, monat, ordnerAnlegen } = o;
@@ -16,7 +17,7 @@ export default function (o) {
   const teile = m => m.faecher.length ? m.faecher.map(f => ({ name: f.name, ordner: f.ordner, pfad: `${m.ordner}/${f.ordner}` })) : [{ name: m.name, ordner: '', pfad: m.ordner }];
   const schoen = d => d.name.replace(/\.[^.]+$/, '').replaceAll('_', ' ');
   const kategorie = (d, t) => d.pfad.slice(t.pfad.length + 1).split('/');
-  const lernstoff = async t => (await dateien(t.pfad)).filter(d => { const k = kategorie(d, t); return k.length > 1 && LERNSTOFF.includes(k[0]); }).sort((a, b) => a.pfad.localeCompare(b.pfad, 'de', { numeric: true }));
+  const lernstoff = async t => (await dateien(t.pfad)).filter(d => { const k = kategorie(d, t); return k.length > 1 && LERNSTOFF.includes(k[0]) && !L.hwdDokument(d.pfad); }).sort((a, b) => a.pfad.localeCompare(b.pfad, 'de', { numeric: true }));
 
   // ---------- Daten für die Berechnung ----------
   async function lage() {
@@ -24,12 +25,12 @@ export default function (o) {
       const u = L.uebersicht(m.id, t.ordner), hier = x => x.modul === m.id && (!x.fach || x.fach === t.ordner), nurHier = x => x.modul === m.id && (x.fach ?? '') === t.ordner;
       const pr = plan.kommende(hier).find(x => ['Prüfung', 'Test'].includes(x.art)), ende = zeitraum(m)[1], docs = await lernstoff(t);
       const erstes = t === teile(m)[0] || t.ordner === m.faecher[0]?.ordner;
-      return { key: `${m.id}|${t.ordner}`, name: t.name, m, ordner: t.ordner, gewicht: E.gewicht[`${m.id}|${t.ordner}`] ?? 1, pruefung: pr?.datum ?? null, termin: pr, frist: pr?.datum ?? (ende ? iso(ende) : null),
+      return { key: `${m.id}|${t.ordner}`, name: t.name, m, ordner: t.ordner, gewicht: gewicht(m.id, t.ordner), pruefung: pr?.datum ?? null, termin: pr, frist: pr?.datum ?? (ende ? iso(ende) : null),
         faellig: u.faellig.length, neu: u.neu.length, nochNeu: u.nochNeu, karten: u.alle.length, begonnen: u.alle.length - u.nochNeu, kartenIds: u.alle,
         dokumente: docs.filter(d => !L.gelesen(d.pfad)), tests: L.tests(m.id, t.ordner).map(x => ({ id: x.id, titel: x.titel, fragen: x.fragen.length, letzter: L.resultate(x.id)[0]?.tag })),
         // Aufgaben für das ganze Modul zählen beim ersten Fach, damit sie nur einmal erscheinen.
         aufgaben: plan.offene(x => nurHier(x) || (erstes && m.faecher.length > 0 && x.modul === m.id && !x.fach)) };
-    })));
+    }))).then(l => l.sort((a, b) => b.gewicht - a.gewicht));
   }
   function gemacht() {
     const t = plan.heute(), z = L.heuteGemacht();
@@ -93,7 +94,7 @@ export default function (o) {
       catch (e) { console.error(e); fehler.textContent = e.message; ok.disabled = false; }
     } }, h('label', {}, 'Lernzeit pro Woche in Stunden', h('input', { type: 'number', name: 'std', min: '0.5', max: '30', step: '0.5', required: true, inputmode: 'decimal', value: String(E.stundenProWoche) })),
     h('fieldset', {}, h('legend', {}, 'Lerntage'), h('div.tage', {}, WT.map((t, i) => h('label', {}, h('input', { type: 'checkbox', name: 'tag', value: String(i), checked: E.tage.includes(i) }), t)))),
-    fs.map(x => h('label', {}, x.name, h('select', { name: 'g:' + x.key }, [[2, 'Mehr Zeit (doppelt)'], [1, 'Normal'], [0, 'Pausieren']].map(([v, t]) => h('option', { value: String(v), selected: (E.gewicht[x.key] ?? 1) === v }, t))))),
+    fs.map(x => h('label', {}, x.name, h('select', { name: 'g:' + x.key }, [[2, 'Priorität: zuoberst, doppelte Zeit'], [1, 'Normal'], [0, 'Pausieren']].map(([v, t]) => h('option', { value: String(v), selected: (E.gewicht[x.key] ?? 1) === v }, t))))),
     fehler), ok = h('button.knopf', { type: 'submit' }, 'Speichern'); form.append(ok);
     const f = fenster('Lernzeit einstellen', form);
   }

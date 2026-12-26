@@ -51,14 +51,17 @@ export const faelligAm = id => S.karten[id]?.faellig;
 /** Was heute schon gelernt wurde, für die Restzeit im Lernplan. */
 export function heuteGemacht() {
   const h = heute(), tag = z => new Date(z - new Date(z).getTimezoneOffset() * 6e4).toISOString().slice(0, 10), k = Object.values(S.karten).filter(x => tag(x.zuletzt) === h);
-  return { neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h).reduce((s, t) => s + t.max, 0), dokumente: Object.values(S.gelesen ?? {}).filter(x => x.tag === h).length };
+  return { neu: k.filter(x => x.erst === h).length, wiederholt: k.filter(x => x.erst !== h).length, fragen: S.tests.filter(t => t.tag === h && !test(t.test)?.freiwillig).reduce((s, t) => s + t.max, 0), dokumente: Object.entries(S.gelesen ?? {}).filter(([p, x]) => x.tag === h && !hwdDokument(p)).length };
 }
 export const testSpeichern = erg => merken({ art: 'test', erg });
 
-const passt = (m, f) => s => s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
+// Sätze mit «freiwillig» sind die Auffrischung aus dem HWD: Sie zählen nie für Lernplan und Fortschritt.
+export const freiwillige = (m, f) => saetze.filter(s => s.freiwillig && (m === undefined || s.modul === m) && (f === undefined || (s.fach ?? '') === f));
+export const hwdDokument = pfad => /^(HWD|Repetition)[-_]/.test(pfad.split('/').pop());
+const passt = (m, f) => s => !s.freiwillig && s.modul === m && (f === undefined || (s.fach ?? '') === (f ?? ''));
 export const karten = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.karten ?? []);
 export const tests = (m, f) => saetze.filter(passt(m, f)).flatMap(s => s.tests ?? []);
-export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach }; } };
+export const test = id => { for (const s of saetze) { const t = s.tests?.find(t => t.id === id); if (t) return { ...t, modul: s.modul, fach: s.fach, freiwillig: !!s.freiwillig }; } };
 export const resultate = id => S.tests.filter(t => t.test === id).sort((a, b) => b.zeit - a.zeit);
 
 export function uebersicht(m, f) {

@@ -1,5 +1,6 @@
 // Seiten zum Lernen: Übersicht, Karteikarten, Probetests.
 import * as L from './lernen.js';
+import { gewicht } from './planseiten.js';
 import { heute, wann } from './planung.js';
 
 export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) {
@@ -22,21 +23,30 @@ export default function ({ h, module, mod, meldung, quelleOeffnen, neu, plan }) 
   }
   const testZeile = t => { const r = L.resultate(t.id); return h('li', {}, h('a.eintrag', { href: `#/test/${t.id}` }, h('span', {}, t.titel), h('small', {}, `${t.fragen.length} Fragen`, r.length ? ` · zuletzt ${prozent(r[0])} %, ${r.length} Mal gemacht` : ' · noch nicht gemacht'))); };
   const testListe = (m, f) => { const l = L.tests(m.id, f); return l.length ? h('ul.planliste', {}, l.map(testZeile)) : h('p.leise', {}, 'Noch keine Probetests.'); };
-  const block = m => teile(m).map(f => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner), h('h3', {}, 'Probetests'), testListe(m, f.ordner)));
+  const block = ({ m, f }) => h('section.karte', {}, h('h2', {}, f.name), m.faecher.length > 0 && h('p.leise', {}, m.name), h('h3', {}, 'Karteikarten'), kartenStand(m, f.ordner), h('h3', {}, 'Probetests'), testListe(m, f.ordner));
+  const hatStoff = (m, f) => L.karten(m.id, f).length > 0 || L.tests(m.id, f).length > 0;
+  /** Auffrischung aus dem HWD: zugeklappt, freiwillig, ausserhalb des Lernplans. */
+  const hwdSatz = s => h('section.karte', {}, h('h2', {}, s.titel), h('p.leise', {}, `${s.karten?.length ?? 0} Karteikarten`),
+    s.karten?.length > 0 && h('div.reihe', {}, h('a.knopf.hell', { href: `#/karten/${s.modul}/${s.id}/hwd` }, 'Karten üben')), s.tests?.length > 0 && h('ul.planliste', {}, s.tests.map(testZeile)));
+  const auffrischung = (m, f) => { const l = L.freiwillige(m, f); return l.length > 0 && h('details', {}, h('summary', {}, `Auffrischung HWD, freiwillig (${l.length} ${l.length === 1 ? 'Thema' : 'Themen'})`),
+    h('p.leise', {}, 'Starte, wann du willst. Zählt nicht für Lernplan und Fortschritt.'), h('div.zwei', {}, l.map(hwdSatz))); };
 
   function lernen() {
-    const a = module().filter(m => m.status === 'aktiv'), alt = module().filter(m => m.status === 'abgeschlossen' && (L.karten(m.id).length || L.tests(m.id).length));
-    return [h('h1', {}, 'Lernen'), plan(), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), a.length ? h('div.zwei', {}, a.flatMap(block)) : h('p', {}, 'Setze zuerst ein Modul auf «Aktiv».'),
-      alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.flatMap(block))),
+    const mit = s => module().filter(m => m.status === s).flatMap(m => teile(m).map(f => ({ m, f, g: gewicht(m.id, f.ordner) }))).filter(x => hatStoff(x.m, x.f.ordner)).sort((a, b) => b.g - a.g);
+    const a = mit('aktiv'), alt = mit('abgeschlossen'), zuerst = a.filter(x => x.g > 1), rest = a.filter(x => x.g <= 1);
+    return [h('h1', {}, 'Lernen'), L.defekt.length > 0 && h('p.fehlertext', {}, `Nicht lesbar: ${L.defekt.join(', ')}`), zuerst.map(block), plan(), rest.length > 0 && h('div.zwei', {}, rest.map(block)),
+      !a.length && h('p', {}, module().some(m => m.status === 'aktiv') ? 'Für deine aktiven Module gibt es noch keine Karteikarten.' : 'Setze zuerst ein Modul auf «Aktiv».'),
+      auffrischung(),
+      alt.length > 0 && h('details', {}, h('summary', {}, 'Archiv'), h('div.zwei', {}, alt.map(block))),
       h('p.leise', {}, `Karten kommen nach ${L.ABSTAND.slice(0, 5).join(', ')} und mehr Tagen wieder, je nachdem, wie gut du sie kennst. Pro Fach gibt es höchstens ${L.NEU_PRO_TAG} neue Karten am Tag.`)];
   }
-  const imModul = (m, f) => h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Karteikarten'), kartenStand(m, f)), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f))));
+  const imModul = (m, f) => [m.status !== 'geplant' && h('section.karte', {}, h('div.zwei', {}, h('div', {}, h('h2', {}, 'Karteikarten'), kartenStand(m, f)), h('div', {}, h('h2', {}, 'Probetests'), testListe(m, f)))), auffrischung(m.id, f)];
 
   // ---------- Karteikarten ----------
   function karten(id, ordner = '', art) {
-    const m = mod(id), frei = art === 'frei', f = m && teile(m).find(x => x.ordner === ordner);
+    const m = mod(id), satz = art === 'hwd' && L.freiwillige(id).find(s => s.id === ordner), frei = art === 'frei' || !!satz, f = satz ? { name: satz.titel } : m && teile(m).find(x => x.ordner === ordner);
     if (!f) return [h('h1', {}, 'Fach nicht gefunden')];
-    const u = L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
+    const u = satz ? { alle: satz.karten } : L.uebersicht(id, ordner), stapel = frei ? mische(u.alle, Date.now() % 2147483648).slice(0, 20) : art === 'faellig' ? u.faellig : [...u.faellig, ...u.neu];
     const total = stapel.length, zaehler = [0, 0, 0], gesehen = new Set(), platz = h('section.karte.lauf', {}), stand = h('p.leise', { 'aria-live': 'polite' });
     let karte, offen = false;
     const zeigeKarte = () => {
