@@ -29,30 +29,41 @@ function stimme() {
   const wert = v => (v.localService ? 2 : 0) + (/en[-_]GB/i.test(v.lang) ? 1 : 0);
   return (synth?.getVoices() ?? []).filter(v => /^en/i.test(v.lang)).sort((a, b) => wert(b) - wert(a))[0];
 }
-function vorlesen(text) {
+const apfel = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPhone und iPad
+export const KEIN_TON = 'Die Stimme startet nicht. Schliesse die App ganz, öffne sie neu und versuche es nochmals.';
+let laufend = [], wache; // Die Sätze bleiben vermerkt, sonst räumt sie der Browser mitten im Vorlesen weg.
+/** Spricht die Teile nacheinander. zustand meldet «start», «ende», «fehler» oder «stumm» (nach 4 Sekunden noch nichts gesprochen). */
+function vorlesen(teile, zustand = () => {}) {
   if (!synth) return false;
   const v = stimme(); if (!v && synth.getVoices().length) return false;
-  synth.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = v?.lang ?? 'en-GB'; if (v) u.voice = v; u.rate = 0.9; synth.speak(u); return true;
+  const besetzt = synth.speaking || synth.pending; let gestartet = false;
+  still(besetzt); // Nur abbrechen, wenn etwas läuft: Safari verschluckt sonst den nächsten Satz.
+  const neu = laufend = teile.map(({ text, tempo = 0.9, tief }, i) => {
+    const u = new SpeechSynthesisUtterance(text); u.lang = apfel ? 'en-GB' : v?.lang ?? 'en-GB'; if (v && !apfel) u.voice = v; u.rate = tempo; u.pitch = tief ? 0.7 : 1; // Auf dem iPhone wählt das Gerät die Stimme selber.
+    u.onstart = () => { if (laufend === neu && !gestartet) { gestartet = true; zustand('start'); } };
+    u.onend = () => { if (laufend === neu && i === teile.length - 1) { clearTimeout(wache); laufend = []; zustand('ende'); } };
+    u.onerror = e => { if (laufend !== neu || e.error === 'canceled' || e.error === 'interrupted') return; clearTimeout(wache); laufend = []; zustand('fehler'); };
+    return u;
+  });
+  const los = () => { if (laufend !== neu) return; if (synth.paused) synth.resume(); neu.forEach(u => synth.speak(u)); wache = setTimeout(() => { if (laufend === neu && !gestartet) zustand('stumm'); }, 4000); };
+  if (besetzt) setTimeout(los, 250); else los();
+  return true;
 }
 
 /** Liest einen längeren Text Satz für Satz vor. Zeilen mit «Name: » sind ein Gespräch: Die zweite Person spricht tiefer. */
-export function abspielen(text, tempo = 0.9) {
-  if (!synth) return false;
-  const v = stimme(), namen = []; if (!v && synth.getVoices().length) return false;
-  synth.cancel();
+export function abspielen(text, tempo = 0.9, zustand) {
+  const namen = [], teile = [];
   for (const zeile of text.split('\n')) {
     const m = zeile.match(/^([A-Z][a-z]+): (.*)$/), nr = m ? (namen.includes(m[1]) ? namen.indexOf(m[1]) : namen.push(m[1]) - 1) : 0;
-    for (const satz of (m ? m[2] : zeile).match(/.+?[.!?]+(?=\s+[A-Z]|$)|.+$/g) ?? []) {
-      const u = new SpeechSynthesisUtterance(satz.trim()); u.lang = v?.lang ?? 'en-GB'; if (v) u.voice = v; u.rate = tempo; u.pitch = nr % 2 ? 0.7 : 1; synth.speak(u);
-    }
+    for (const satz of (m ? m[2] : zeile).match(/.+?[.!?]+(?=\s+[A-Z]|$)|.+$/g) ?? []) teile.push({ text: satz.trim(), tempo, tief: nr % 2 === 1 });
   }
-  return true;
+  return vorlesen(teile, zustand);
 }
-export const still = () => synth?.cancel();
+export function still(abbrechen = true) { clearTimeout(wache); laufend = []; if (abbrechen) synth?.cancel(); }
 export const TEXT = { lesen: 'Lesen', hoeren: 'Hören', sprache: 'Use of English', schreiben: 'Texte schreiben' };
 
 export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespeichert }) {
-  const sprich = t => vorlesen(t) || meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.');
+  const sprich = t => vorlesen([{ text: t }], z => (z === 'stumm' || z === 'fehler') && meldung(KEIN_TON)) || meldung('Dieser Browser hat keine englische Stimme. Versuche es auf dem iPhone oder in Edge.');
   const hoeren = (text, name = 'Computerstimme') => h('button.knopf.hell', { type: 'button', onclick: () => sprich(text) }, name);
 
   /** Die vier Übungsarten eines Sprachfachs, in fester Reihenfolge. */
@@ -118,13 +129,13 @@ export default function ({ h, mod, meldung, teile, fuelle, mische, quelle, gespe
     function sprechen() {
       const frage = !!k.beispiel, hinweis = h('p.leise', { 'aria-live': 'polite' }), ton = h('div', {}), unten = h('div', {}); let rec, strom, url, zu = false, uhr;
       const stille = () => { clearTimeout(uhr); strom?.getTracks().forEach(t => t.stop()); strom = null; };
-      const weg = () => { zu = true; synth?.cancel(); if (rec?.state === 'recording') rec.stop(); stille(); if (url) URL.revokeObjectURL(url); url = null; removeEventListener('hashchange', weg); };
+      const weg = () => { zu = true; still(); if (rec?.state === 'recording') rec.stop(); stille(); if (url) URL.revokeObjectURL(url); url = null; removeEventListener('hashchange', weg); };
       aufraeumen = weg; addEventListener('hashchange', weg);
       const offen = () => { if (unten.childElementCount) return;
         fuelle(unten, frage && [h('p', {}, 'Beispielantwort: ', h('b', { lang: 'en' }, k.beispiel)), h('div.reihe', {}, hoeren(k.beispiel, 'Beispiel anhören'))], quelle(k.quelle), h('p.leise', {}, 'Wie ging es?'), drei(['Nochmals üben', 'Geht so', 'Gut'])); };
       const knopf = h('button.knopf', { type: 'button', onclick: async () => {
         if (rec?.state === 'recording') return rec.stop();
-        synth?.cancel(); knopf.disabled = true;
+        still(); knopf.disabled = true;
         try {
           if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) throw new Error('fehlt');
           strom = await navigator.mediaDevices.getUserMedia({ audio: true }); if (zu) return stille();
