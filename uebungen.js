@@ -25,9 +25,23 @@ export function vergleich(a, b) {
 // ---------- Computerstimme ----------
 const synth = globalThis.speechSynthesis; synth?.getVoices(); // Der erste Aufruf lädt die Stimmen.
 /** Britische Stimme zuerst, und lieber eine, die auf dem Gerät selber läuft. */
-function stimme() {
-  const wert = v => (v.localService ? 2 : 0) + (/en[-_]GB/i.test(v.lang) ? 1 : 0);
-  return (synth?.getVoices() ?? []).filter(v => /^en/i.test(v.lang)).sort((a, b) => wert(b) - wert(a))[0];
+const englische = () => { const wert = v => (v.localService ? 2 : 0) + (/en[-_]GB/i.test(v.lang) ? 1 : 0); return (synth?.getVoices() ?? []).filter(v => /^en/i.test(v.lang)).sort((a, b) => wert(b) - wert(a)); };
+const stimme = () => englische()[0];
+// Die Stimmen sagen nicht, ob sie männlich oder weiblich sind: Das steht nur im Namen.
+const FRAU = /\b(female|woman|hazel|susan|zira|sonia|libby|maisie|aria|jenny|michelle|samantha|karen|moira|tessa|kate|serena|martha|catherine|stephanie|fiona|natasha|clara|emma|ava|allison|nicky|zoe|heera|linda|molly|bella|hollie|olivia|abbi)\b/i;
+const MANN = /\b(male|man|george|david|mark|ryan|thomas|guy|daniel|arthur|oliver|rishi|aaron|gordon|james|william|liam|ravi|christopher|eric|roger|steffan|brian|andrew|alfie|elliot|ethan|noah|tom)\b/i;
+const art = name => FRAU.test(name) ? 'w' : MANN.test(name) ? 'm' : '';
+/** Je eine Stimme für einen Mann und eine Frau im Gespräch. eine: Das Gerät hat nur eine Stimme, dann spricht die zweite Person tiefer. */
+function paar() {
+  const alle = englische();
+  if (apfel) { // Auf dem iPhone wählt das Gerät die Stimme selber: britisch ist ein Mann, amerikanisch eine Frau.
+    const w = ['en-US', 'en-AU', 'en-IE', 'en-ZA'].find(l => !alle.length || alle.some(v => v.lang.replace('_', '-') === l));
+    return { m: { lang: 'en-GB' }, w: { lang: w ?? 'en-GB' }, eine: !w };
+  }
+  let m = alle.find(v => art(v.name) === 'm'), w = alle.find(v => art(v.name) === 'w');
+  m ??= alle.find(v => v !== w && v.name !== w?.name); w ??= alle.find(v => v !== m && v.name !== m?.name);
+  const von = v => ({ lang: v?.lang ?? 'en-GB', voice: v });
+  return { m: von(m ?? w), w: von(w ?? m), eine: !m || !w };
 }
 const apfel = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPhone und iPad
 export const KEIN_TON = 'Die Stimme startet nicht. Schliesse die App ganz, öffne sie neu und versuche es nochmals.';
@@ -38,8 +52,10 @@ function vorlesen(teile, zustand = () => {}) {
   const v = stimme(); if (!v && synth.getVoices().length) return false;
   const besetzt = synth.speaking || synth.pending; let gestartet = false;
   still(besetzt); // Nur abbrechen, wenn etwas läuft: Safari verschluckt sonst den nächsten Satz.
-  const neu = laufend = teile.map(({ text, tempo = 0.9, tief }, i) => {
-    const u = new SpeechSynthesisUtterance(text); u.lang = apfel ? 'en-GB' : v?.lang ?? 'en-GB'; if (v && !apfel) u.voice = v; u.rate = tempo; u.pitch = tief ? 0.7 : 1; // Auf dem iPhone wählt das Gerät die Stimme selber.
+  const zwei = teile.some(t => t.rolle) ? paar() : null;
+  const neu = laufend = teile.map(({ text, tempo = 0.9, rolle, nr = 0, tief }, i) => {
+    const s = rolle ? zwei[rolle] : { lang: apfel ? 'en-GB' : v?.lang ?? 'en-GB', voice: apfel ? null : v }; // Auf dem iPhone wählt das Gerät die Stimme selber.
+    const u = new SpeechSynthesisUtterance(text); u.lang = s.lang; if (s.voice) u.voice = s.voice; u.rate = tempo; u.pitch = tief || (zwei?.eine && nr % 2 === 1) ? 0.7 : 1;
     u.onstart = () => { if (laufend === neu && !gestartet) { gestartet = true; zustand('start'); } };
     u.onend = () => { if (laufend === neu && i === teile.length - 1) { clearTimeout(wache); laufend = []; zustand('ende'); } };
     u.onerror = e => { if (laufend !== neu || e.error === 'canceled' || e.error === 'interrupted') return; clearTimeout(wache); laufend = []; zustand('fehler'); };
@@ -50,12 +66,18 @@ function vorlesen(teile, zustand = () => {}) {
   return true;
 }
 
-/** Liest einen längeren Text Satz für Satz vor. Zeilen mit «Name: » sind ein Gespräch: Die zweite Person spricht tiefer. */
+const FRAUEN = /^(Sarah|Anna|Karen|Lisa|Nicole|Emma|Laura|Julia|Maria|Kate|Emily|Sophie|Helen|Claire|Rachel|Susan|Mary|Linda|Olivia|Lucy|Amy|Jane|Alice|Eva|Nina|Sandra|Hannah|Mia|Zoe|Grace|Woman|Girl|Mother)$/;
+const MAENNER = /^(James|Ben|Mark|Andreas|Tom|David|Peter|Paul|John|Michael|Daniel|Simon|Martin|Thomas|Robert|Richard|George|Jack|Harry|Oliver|Luke|Adam|Steve|Brian|Kevin|Man|Boy|Father)$/;
+/** Liest einen längeren Text Satz für Satz vor. Zeilen mit «Name: » sind ein Gespräch: Ein Mann und eine Frau sprechen mit verschiedenen Stimmen. */
 export function abspielen(text, tempo = 0.9, zustand) {
-  const namen = [], teile = [];
-  for (const zeile of text.split('\n')) {
-    const m = zeile.match(/^([A-Z][a-z]+): (.*)$/), nr = m ? (namen.includes(m[1]) ? namen.indexOf(m[1]) : namen.push(m[1]) - 1) : 0;
-    for (const satz of (m ? m[2] : zeile).match(/.+?[.!?]+(?=\s+[A-Z]|$)|.+$/g) ?? []) teile.push({ text: satz.trim(), tempo, tief: nr % 2 === 1 });
+  const zeilen = text.split('\n').map(z => [z.match(/^([A-Z][a-z]+): (.*)$/), z]), namen = [...new Set(zeilen.map(([m]) => m?.[1]).filter(Boolean))];
+  // Der Name sagt, wer Mann und wer Frau ist. Sagt er es nicht (Host, Waiter), ist es das Gegenteil der anderen Person.
+  const rollen = namen.map(n => FRAUEN.test(n) ? 'w' : MAENNER.test(n) ? 'm' : '');
+  rollen.forEach((r, i) => { if (!r) { const andere = rollen.find(Boolean) ?? 'w'; rollen[i] = i < 2 ? (andere === 'm' ? 'w' : 'm') : 'mw'[i % 2]; } });
+  const teile = [];
+  for (const [m, zeile] of zeilen) {
+    const nr = m ? namen.indexOf(m[1]) : 0, rolle = m ? rollen[nr] : undefined, tief = m && rollen.indexOf(rolle) < nr; // Zwei Männer oder zwei Frauen: Die spätere Person spricht tiefer.
+    for (const satz of (m ? m[2] : zeile).match(/.+?[.!?]+(?=\s+[A-Z]|$)|.+$/g) ?? []) teile.push({ text: satz.trim(), tempo, rolle, nr, tief });
   }
   return vorlesen(teile, zustand);
 }
